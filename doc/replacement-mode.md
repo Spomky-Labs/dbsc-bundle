@@ -23,8 +23,8 @@ security:
                 authenticate: true
 ```
 
-That is the only change: the binding store already carries the user identifier and the rotating
-cookie token from the additive phase, so there is no data migration. See the
+That is the only change: the binding store already carries the user identifier and the digest of
+the rotating cookie token from the additive phase, so there is no data migration. See the
 [configuration reference](configuration.md) for every option.
 
 ## Recommended layering

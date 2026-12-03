@@ -120,7 +120,7 @@ final class DeviceBoundSessionLogoutListenerTest extends TestCase
         $repository = new InMemorySessionBindingRepository();
         $repository->save(new SessionBinding($sessionIdentifier, [
             'kty' => 'EC',
-        ], 'alice', 1_800_000_000, $cookieToken));
+        ], 'alice', 1_800_000_000, BoundCookieToken::hash($cookieToken)));
 
         return $repository;
     }

@@ -6,9 +6,7 @@ namespace SpomkyLabs\DbscBundle\Protocol;
 
 use function hash_equals;
 use Psr\Clock\ClockInterface;
-use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
-use SpomkyLabs\DbscBundle\Exception\InvalidChallengeException;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
 use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
@@ -19,8 +17,8 @@ use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
  * Handles the registration (StartSession) step: verifies the device key, consumes the
  * login challenge, records the binding and issues the first bound cookie. The challenge must be
  * the one issued at the login of the very user being bound, so an authenticated session alone
- * (for example a stolen session cookie) cannot register a device key. A registration without a
- * user is refused.
+ * (for example a stolen session cookie) cannot register a device key. Only the digest of the
+ * cookie token is recorded in the binding.
  */
 final readonly class RegistrationHandler implements RegistrationHandlerInterface
 {
@@ -43,19 +41,12 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
      */
     public function register(
         string $proofToken,
-        ?string $userIdentifier,
+        string $userIdentifier,
         string $origin,
         ?string $expectedAudience = null,
     ): IssuedSession {
         $proof = $this->verifier->verifyRegistration($proofToken, $expectedAudience);
-        if ($userIdentifier === null) {
-            throw InvalidChallengeException::notIssuedForThisRegistration();
-        }
-
-        $challenge = $this->challengeManager->consume(
-            $proof->challenge(),
-            Challenge::registrationSubject($userIdentifier),
-        );
+        $challenge = $this->challengeManager->consumeForRegistration($proof->challenge(), $userIdentifier);
 
         $expectedAuthorization = $challenge->authorization;
         if ($expectedAuthorization !== null
@@ -78,7 +69,7 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
             $proof->publicKeyJwk,
             $userIdentifier,
             $now,
-            $cookieToken,
+            BoundCookieToken::hash($cookieToken),
         ));
 
         return new IssuedSession(

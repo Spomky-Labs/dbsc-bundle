@@ -41,7 +41,8 @@ POST /dbsc/main/register
 Secure-Session-Response: <JWS>
 ```
 
-The browser sends the proof in the `Secure-Session-Response` header (the request body is empty).
+The browser sends the proof in the `Secure-Session-Response` header (the request body is empty, and
+the bundle never reads a proof from it).
 It is a JWS with `typ: dbsc+jwt`, signed by the freshly generated device key, whose public part it
 embeds in a `jwk` protected header (an earlier revision of the specification used a `key` payload
 claim, still accepted as a fallback). The `jti` claim carries the challenge from the registration header.
@@ -50,7 +51,7 @@ The server verifies the signature against the embedded key (proof of possession)
 proof carries an `aud` claim, checks it matches the endpoint URL the request was sent to (a missing
 claim is tolerated, since the single-use challenge already binds the proof to its context). It then
 consumes the challenge, records the binding (session identifier, public key, the authenticated user,
-a rotating cookie token) and responds as shown below.
+the digest of a rotating cookie token) and responds as shown below.
 
 Registration is only granted to the interactive login that just happened:
 
@@ -138,9 +139,11 @@ the challenge store that long; a browser that lost its cached challenge simply f
 session.
 
 An invalid or stale proof is answered with a fresh challenge (`403`) so the browser retries. A
-challenge is only ever issued for a session that has a binding, and only accepted for the session it
-was issued for; a request naming an unknown session gets no challenge and is terminated straight
-away.
+challenge is only ever issued for a session that has a live binding, and only accepted for the
+session it was issued for; a request naming an unknown session gets no challenge and is terminated
+straight away. A presented challenge is removed from the store before anything else is checked, so
+it can never be presented twice, even concurrently. Registration and refresh challenges are distinct:
+one is never accepted in place of the other.
 Termination comes in two flavours. An **unknown** session (revoked, or cleaned up at logout) is
 answered with a terminating `4xx` (`401`): the browser ends the session and stops refreshing, and
 the existence of the session id is not confirmed. An **expired** session (its durable

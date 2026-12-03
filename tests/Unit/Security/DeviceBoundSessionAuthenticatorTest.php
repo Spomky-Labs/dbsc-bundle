@@ -142,7 +142,7 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
         $repository = new InMemorySessionBindingRepository();
         $repository->save(new SessionBinding('sid', [
             'kty' => 'EC',
-        ], 'alice', self::NOW - 100, $cookie));
+        ], 'alice', self::NOW - 100, BoundCookieToken::hash($cookie)));
         $authenticator = $this->createAuthenticator($repository);
 
         // When
@@ -160,7 +160,7 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
         // Given a binding recorded with the "none" placeholder key
         $cookie = BoundCookieToken::create('tok-1', self::NOW - 100);
         $repository = new InMemorySessionBindingRepository();
-        $repository->save(new SessionBinding('sid', DeviceProof::UNBOUND_KEY, 'alice', self::NOW - 100, $cookie));
+        $repository->save(new SessionBinding('sid', DeviceProof::UNBOUND_KEY, 'alice', self::NOW - 100, BoundCookieToken::hash($cookie)));
         $authenticator = $this->createAuthenticator($repository);
 
         // When
@@ -268,7 +268,7 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
         $repository = new InMemorySessionBindingRepository();
         $repository->save(new SessionBinding('sid', [
             'kty' => 'EC',
-        ], 'alice', $createdAt, $cookieToken));
+        ], 'alice', $createdAt, BoundCookieToken::hash($cookieToken)));
 
         return $repository;
     }

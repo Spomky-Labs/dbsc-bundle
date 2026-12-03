@@ -12,7 +12,6 @@ use Jose\Component\Signature\JWSBuilder;
 use Jose\Component\Signature\Serializer\CompactSerializer;
 use const JSON_THROW_ON_ERROR;
 use PHPUnit\Framework\Attributes\Test;
-use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
@@ -43,7 +42,7 @@ final class StatefulFirewallTest extends WebTestCase
         $client = $this->client();
         $client->loginUser(new InMemoryUser('alice', 'test', ['ROLE_USER']), 'stateful');
         $challenge = $this->challenges()
-            ->issue(Challenge::registrationSubject('alice'));
+            ->issueForRegistration('alice');
 
         // When the browser registers its device key
         $this->register($client, $challenge->value);
@@ -67,7 +66,7 @@ final class StatefulFirewallTest extends WebTestCase
         // Given a valid login challenge but no authenticated session
         $client = $this->client();
         $challenge = $this->challenges()
-            ->issue(Challenge::registrationSubject('alice'));
+            ->issueForRegistration('alice');
 
         // When
         $this->register($client, $challenge->value);
@@ -83,7 +82,7 @@ final class StatefulFirewallTest extends WebTestCase
         $client = $this->client();
         $client->loginUser(new InMemoryUser('alice', 'test', ['ROLE_USER']), 'stateful');
         $challenge = $this->challenges()
-            ->issue(Challenge::registrationSubject('mallory'));
+            ->issueForRegistration('mallory');
 
         // When the attacker registers their own key
         $this->register($client, $challenge->value);
@@ -125,7 +124,7 @@ final class StatefulFirewallTest extends WebTestCase
         $client->getCookieJar()
             ->set(new Cookie(self::COOKIE, $this->seedBinding('tok-1', time())));
         $challenge = $this->challenges()
-            ->issue(Challenge::registrationSubject('alice'));
+            ->issueForRegistration('alice');
 
         // When
         $this->register($client, $challenge->value);
@@ -168,7 +167,7 @@ final class StatefulFirewallTest extends WebTestCase
             ->findBySessionIdentifier('sid-tok-1');
         static::assertInstanceOf(SessionBinding::class, $binding);
         $this->repository()
-            ->save($binding->withCookieToken(BoundCookieToken::create('tok-2', time())));
+            ->save($binding->withCookieToken(BoundCookieToken::hash(BoundCookieToken::create('tok-2', time()))));
         $client->request('GET', '/stateful');
 
         // Then the copied session and cookie pair is refused
@@ -244,7 +243,7 @@ final class StatefulFirewallTest extends WebTestCase
         $this->repository()
             ->save(new SessionBinding('sid-' . $random, [
                 'kty' => 'EC',
-            ], 'alice', $issuedAt, $cookieToken));
+            ], 'alice', $issuedAt, BoundCookieToken::hash($cookieToken)));
 
         return $cookieToken;
     }

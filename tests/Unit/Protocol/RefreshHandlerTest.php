@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
+use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
 use SpomkyLabs\DbscBundle\Protocol\RefreshHandler;
@@ -37,9 +38,12 @@ final class RefreshHandlerTest extends TestCase
         // When
         $issued = $handler->refresh('sid', 'proof', 'https://example.com');
 
-        // Then the new token carries the refresh time and replaces the old one in the binding
+        // Then the new token carries the refresh time and its digest replaces the old one in the binding
         static::assertSame(BoundCookieToken::create('random', self::NOW), $issued->cookieValue);
-        static::assertSame($issued->cookieValue, $repository->findBySessionIdentifier('sid')?->cookieToken);
+        static::assertSame(
+            BoundCookieToken::hash($issued->cookieValue),
+            $repository->findBySessionIdentifier('sid')?->cookieToken,
+        );
     }
 
     #[Test]
@@ -58,7 +62,54 @@ final class RefreshHandlerTest extends TestCase
 
         // Then the binding and its last cookie token are gone
         static::assertNull($repository->findBySessionIdentifier('sid'));
-        static::assertNull($repository->findByCookieToken(BoundCookieToken::create('old', self::NOW - 60)));
+        static::assertNull(
+            $repository->findByCookieToken(BoundCookieToken::hash(BoundCookieToken::create('old', self::NOW - 60))),
+        );
+    }
+
+    #[Test]
+    public function itIssuesAChallengeForALiveSession(): void
+    {
+        // Given a live binding
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 60), self::NOW - 60);
+
+        // When
+        $challenge = $this->createHandler($repository)
+            ->challenge('sid');
+
+        // Then
+        static::assertSame('next-challenge', $challenge->value);
+    }
+
+    #[Test]
+    public function itIssuesNoChallengeForAnUnknownSession(): void
+    {
+        // Given no binding at all
+        $handler = $this->createHandler(new InMemorySessionBindingRepository());
+
+        // Then
+        $this->expectException(UnknownSessionException::class);
+
+        // When
+        $handler->challenge('sid');
+    }
+
+    #[Test]
+    public function itIssuesNoChallengeForASessionPastItsLifetime(): void
+    {
+        // Given a binding created an hour ago, with a one-hour session lifetime
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 60), self::NOW - 3600);
+        $handler = $this->createHandler($repository, 3600);
+
+        // When
+        try {
+            $handler->challenge('sid');
+            static::fail('A challenge was issued for an expired session.');
+        } catch (SessionExpiredException) {
+        }
+
+        // Then the binding is gone
+        static::assertNull($repository->findBySessionIdentifier('sid'));
     }
 
     private function createHandler(
@@ -73,8 +124,10 @@ final class RefreshHandlerTest extends TestCase
                 'jti' => 'challenge',
             ]));
         $challengeManager = static::createStub(ChallengeManagerInterface::class);
-        $challengeManager->method('consume')
+        $challengeManager->method('consumeForRefresh')
             ->willReturn(new Challenge('challenge', self::NOW + 300, 'sid'));
+        $challengeManager->method('issueForRefresh')
+            ->willReturn(new Challenge('next-challenge', self::NOW + 300, 'sid'));
         $tokens = static::createStub(TokenGeneratorInterface::class);
         $tokens->method('generate')
             ->willReturn('random');
@@ -95,7 +148,7 @@ final class RefreshHandlerTest extends TestCase
         $repository = new InMemorySessionBindingRepository();
         $repository->save(new SessionBinding('sid', [
             'kty' => 'EC',
-        ], 'alice', $createdAt, $cookieToken));
+        ], 'alice', $createdAt, BoundCookieToken::hash($cookieToken)));
 
         return $repository;
     }

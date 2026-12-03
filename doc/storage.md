@@ -10,8 +10,8 @@ shared, persistent stores.
 
 ## Session bindings
 
-A binding holds the session identifier, the device public key, the user identifier and the
-rotating cookie token. Implement
+A binding holds the session identifier, the device public key, the user identifier and the digest
+of the rotating cookie token. Implement
 `SpomkyLabs\DbscBundle\Session\SessionBindingRepository`:
 
 ```php
@@ -24,16 +24,26 @@ interface SessionBindingRepository
     public function findByCookieToken(string $cookieToken): ?SessionBinding;
 
     public function deleteBySessionIdentifier(string $sessionIdentifier): void;
+
+    public function deleteByUserIdentifier(string $userIdentifier): void;
 }
 ```
 
 `findByCookieToken` is on the hot path in the device-bound credential mode (it runs on every
 authenticated request), so index the cookie-token column.
 
-Store the cookie token exactly as given and compare it as a whole. Its value is
-`<random>.<issued-at>` (54 characters with the default generator): the server reads the issue time
-from it to enforce the cookie lifetime, so a column that truncates it breaks authentication. Register your implementation as a service
-and reference it per firewall:
+The store never receives the cookie value itself. `SessionBinding::$cookieToken` and the argument of
+`findByCookieToken` are both the **SHA-256 digest** of the cookie value, as 64 lowercase hexadecimal
+characters (`BoundCookieToken::hash()`). Store it exactly as given, in a column of at least 64
+characters, and look it up by equality. Reading the table therefore never yields a value that could
+be replayed as a cookie.
+
+`deleteByUserIdentifier` removes every binding of a user. The bundle does not call it on its own:
+call it from your application whenever the account's credentials change or the account may be
+compromised (password change or reset, "sign out everywhere", account deactivation), so that all
+the user's device-bound sessions end at their next refresh.
+
+Register your implementation as a service and reference it per firewall:
 
 ```yaml
 # config/packages/security.yaml
@@ -45,8 +55,14 @@ security:
 ```
 
 A Doctrine implementation typically maps a small entity (session identifier as primary key, the
-JWK as JSON, the user identifier, the cookie token, timestamps) and delegates the three lookups to
-the entity manager. Rotating the cookie token on refresh is a single update.
+JWK as JSON, the user identifier, the cookie token digest, timestamps) and delegates the lookups and
+deletions to the entity manager. Rotating the cookie token on refresh is a single update.
+
+> **Upgrading from 0.3.** Bindings written by 0.3 hold the cookie value itself. They keep working
+> without a migration: such a cookie is no longer recognised, the browser refreshes at its next
+> expiry (the refresh only relies on the session identifier and the device key) and the binding then
+> records a digest. To avoid that gap, replace the stored values by their digest when deploying, for
+> example `UPDATE dbsc_binding SET cookie_token = SHA2(cookie_token, 256)` on MySQL.
 
 ## Challenges
 
@@ -58,11 +74,16 @@ interface ChallengeStore
 {
     public function save(Challenge $challenge): void;
 
-    public function get(string $value): ?Challenge;
-
-    public function consume(string $value): void;
+    public function consume(string $value): ?Challenge;
 }
 ```
+
+`consume` removes the challenge and returns it, or returns `null` when it is unknown, expired or
+already consumed. It **must be atomic**: when the same challenge is presented twice at the same
+time, only one call may receive it. Use a single operation of your store for that (`GETDEL` in
+Redis, `DELETE … RETURNING` in SQL), never a read followed by a delete. A `Challenge` carries the
+session identifier (refresh), or the user identifier with the optional authorization value and
+provider key thumbprint (registration); persist all of them.
 
 A cache pool (`Psr\Cache` or a Symfony cache adapter) backed by a shared store such as Redis is a
 natural fit, with the challenge TTL as the cache item lifetime. Register your store as a service

@@ -13,12 +13,12 @@ interface ChallengeStore
     public function save(Challenge $challenge): void;
 
     /**
-     * Returns the stored challenge for the given value, or null if unknown/expired.
+     * Removes the challenge with the given value and returns it, or returns null when it is
+     * unknown, expired or already consumed.
+     *
+     * The operation MUST be atomic: when the same value is presented concurrently, exactly one
+     * caller receives the challenge. Implement it with a single operation of the underlying store
+     * (`GETDEL`, `DELETE … RETURNING`), never a read followed by a delete.
      */
-    public function get(string $value): ?Challenge;
-
-    /**
-     * Atomically consumes (removes) a challenge so it cannot be replayed.
-     */
-    public function consume(string $value): void;
+    public function consume(string $value): ?Challenge;
 }

@@ -130,7 +130,7 @@ final class RegistrationHeaderListenerTest extends TestCase
             $header,
         );
         preg_match('/challenge="([^"]+)"/', $header, $matches);
-        static::assertSame('thumb-abc', $store->get($matches[1])?->providerKey);
+        static::assertSame('thumb-abc', $store->consume($matches[1])?->providerKey);
     }
 
     #[Test]

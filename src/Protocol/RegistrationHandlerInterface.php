@@ -9,9 +9,13 @@ namespace SpomkyLabs\DbscBundle\Protocol;
  */
 interface RegistrationHandlerInterface
 {
+    /**
+     * Binds a device key to the given user and issues the first bound cookie. The proof must carry
+     * the challenge issued at that user's login.
+     */
     public function register(
         string $proofToken,
-        ?string $userIdentifier,
+        string $userIdentifier,
         string $origin,
         ?string $expectedAudience = null,
     ): IssuedSession;

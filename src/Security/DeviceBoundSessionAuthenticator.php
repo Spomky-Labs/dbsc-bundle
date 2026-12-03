@@ -116,7 +116,7 @@ final class DeviceBoundSessionAuthenticator extends AbstractAuthenticator
     public function authenticate(Request $request): Passport
     {
         $token = (string) $request->cookies->get($this->cookieName, '');
-        $binding = $token === '' ? null : $this->bindings->findByCookieToken($token);
+        $binding = $token === '' ? null : $this->bindings->findByCookieToken(BoundCookieToken::hash($token));
         if ($binding === null || $binding->userIdentifier === null || ! $this->isLive($token, $binding)) {
             throw new CustomUserMessageAuthenticationException('Invalid device-bound session.');
         }

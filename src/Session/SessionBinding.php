@@ -21,7 +21,9 @@ use SpomkyLabs\DbscBundle\Jwt\JwkThumbprint;
 final readonly class SessionBinding
 {
     /**
-     * @param Jwk $publicKeyJwk the device public key, as a JWK array
+     * @param Jwk         $publicKeyJwk the device public key, as a JWK array
+     * @param string|null $cookieToken  the digest of the current bound-cookie token, as returned
+     *                                  by {@see BoundCookieToken::hash()}, never the token itself
      */
     public function __construct(
         public string $sessionIdentifier,

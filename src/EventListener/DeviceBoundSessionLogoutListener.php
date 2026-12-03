@@ -7,6 +7,7 @@ namespace SpomkyLabs\DbscBundle\EventListener;
 use function is_string;
 use SpomkyLabs\DbscBundle\Http\BoundCookieFactoryInterface;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionToken;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 use Symfony\Component\HttpFoundation\Request;
@@ -51,7 +52,7 @@ final readonly class DeviceBoundSessionLogoutListener
 
         $cookie = (string) $request->cookies->get($this->cookieFactory->name(), '');
         if ($cookie !== '') {
-            $candidates[] = $this->bindings->findByCookieToken($cookie)?->sessionIdentifier;
+            $candidates[] = $this->bindings->findByCookieToken(BoundCookieToken::hash($cookie))?->sessionIdentifier;
         }
 
         $token = $event->getToken();

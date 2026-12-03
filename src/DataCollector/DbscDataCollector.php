@@ -15,6 +15,7 @@ use function preg_match;
 use Psr\Container\ContainerInterface;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeStore;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 use function strtr;
 use function substr;
@@ -86,7 +87,7 @@ final class DbscDataCollector implements DataCollectorInterface
             $challengeStore = $this->challengeStores->has($name) ? $this->challengeStore($name) : null;
 
             $binding = $present && $repository !== null
-                ? $repository->findByCookieToken((string) $cookieValue)
+                ? $repository->findByCookieToken(BoundCookieToken::hash((string) $cookieValue))
                 : null;
 
             $firewalls[$name] = [

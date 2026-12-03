@@ -92,6 +92,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->integerNode('challenge_ttl')
             ->info('Lifetime of a single-use challenge, in seconds.')
             ->defaultValue(300)
+            ->min(1)
             ->end()
             ->booleanNode('preprovision_challenge')
             ->info(
@@ -104,6 +105,10 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
                 'Lifetime of the device-bound credential (the binding), in seconds, independent of the cookie. Null never expires.'
             )
             ->defaultNull()
+            ->validate()
+            ->ifTrue(static fn (mixed $value): bool => $value !== null && $value < 1)
+            ->thenInvalid('The session lifetime must be null or a positive number of seconds.')
+            ->end()
             ->end()
             ->arrayNode('scope_exclude_paths')
             ->info(
@@ -148,6 +153,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->integerNode('lifetime')
             ->info('Lifetime of the bound cookie, in seconds. Enforced by the server, not only by the browser.')
             ->defaultValue(600)
+            ->min(1)
             ->end()
             ->integerNode('leeway')
             ->info(
@@ -287,11 +293,9 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
         $refreshControllerId = 'dbsc.refresh_controller.' . $firewallName;
         $container->setDefinition($refreshControllerId, new ChildDefinition('dbsc.refresh_controller'))
             ->replaceArgument(0, new Reference($refreshHandlerId))
-            ->replaceArgument(1, new Reference($challengeManagerId))
-            ->replaceArgument(2, new Reference($cookieFactoryId))
-            ->replaceArgument(4, new Reference($sessionConfigId))
-            ->replaceArgument(5, new Reference($repositoryId))
-            ->replaceArgument(7, new Reference($preprovisionerId))
+            ->replaceArgument(1, new Reference($cookieFactoryId))
+            ->replaceArgument(3, new Reference($sessionConfigId))
+            ->replaceArgument(5, new Reference($preprovisionerId))
             ->addTag('controller.service_arguments');
 
         $dispatcher = 'security.event_dispatcher.' . $firewallName;

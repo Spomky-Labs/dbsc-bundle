@@ -23,7 +23,8 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 /**
  * DBSC registration endpoint (StartSession). The browser sends the registration proof (a JWS
  * embedding the device public key) in the `Secure-Session-Response` header, while still
- * carrying the authenticated session cookie.
+ * carrying the authenticated session cookie. The proof is read from that header only, as the
+ * specification defines no request body.
  *
  * A successful registration is handed to the {@see ChallengePreprovisionerInterface}, which may
  * attach the first refresh challenge to the response so the browser skips the unsigned first
@@ -63,7 +64,7 @@ final readonly class RegistrationController
 
         try {
             $issued = $this->handler->register(
-                $this->extractProof($request),
+                (string) $request->headers->get(SecureSessionHeaders::RESPONSE, ''),
                 $token->getUserIdentifier(),
                 $request->getSchemeAndHttpHost(),
                 $request->getSchemeAndHttpHost() . $request->getPathInfo(),
@@ -90,15 +91,5 @@ final readonly class RegistrationController
         $this->preprovisioner->preprovision($response, $issued->sessionIdentifier);
 
         return $response;
-    }
-
-    private function extractProof(Request $request): string
-    {
-        $header = $request->headers->get(SecureSessionHeaders::RESPONSE);
-        if ($header !== null && $header !== '') {
-            return $header;
-        }
-
-        return trim($request->getContent());
     }
 }

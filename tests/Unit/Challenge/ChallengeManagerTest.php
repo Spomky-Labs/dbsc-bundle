@@ -7,7 +7,6 @@ namespace SpomkyLabs\DbscBundle\Tests\Unit\Challenge;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\Exception\InvalidChallengeException;
@@ -19,18 +18,38 @@ use SpomkyLabs\DbscBundle\Tests\FixedClock;
 final class ChallengeManagerTest extends TestCase
 {
     #[Test]
-    public function itIssuesAndConsumesAChallengeOnce(): void
+    public function itIssuesAndConsumesARefreshChallengeOnce(): void
     {
         // Given
         $manager = $this->createManager();
-        $challenge = $manager->issue('session-A');
+        $challenge = $manager->issueForRefresh('session-A');
 
         // When
-        $manager->consume($challenge->value, 'session-A');
+        $consumed = $manager->consumeForRefresh($challenge->value, 'session-A');
+        static::assertSame('session-A', $consumed->sessionIdentifier);
 
         // Then a second consumption fails (single use)
         $this->expectException(InvalidChallengeException::class);
-        $manager->consume($challenge->value, 'session-A');
+        $manager->consumeForRefresh($challenge->value, 'session-A');
+    }
+
+    #[Test]
+    public function itIssuesAndConsumesARegistrationChallengeOnce(): void
+    {
+        // Given
+        $manager = $this->createManager();
+        $challenge = $manager->issueForRegistration('alice', 'auth-code', 'provider-key');
+
+        // When
+        $consumed = $manager->consumeForRegistration($challenge->value, 'alice');
+        static::assertSame('alice', $consumed->userIdentifier);
+        static::assertNull($consumed->sessionIdentifier);
+        static::assertSame('auth-code', $consumed->authorization);
+        static::assertSame('provider-key', $consumed->providerKey);
+
+        // Then a second consumption fails (single use)
+        $this->expectException(InvalidChallengeException::class);
+        $manager->consumeForRegistration($challenge->value, 'alice');
     }
 
     #[Test]
@@ -43,7 +62,7 @@ final class ChallengeManagerTest extends TestCase
         $this->expectException(InvalidChallengeException::class);
 
         // When
-        $manager->consume('', 'session-A');
+        $manager->consumeForRefresh('', 'session-A');
     }
 
     #[Test]
@@ -56,7 +75,7 @@ final class ChallengeManagerTest extends TestCase
         $this->expectException(InvalidChallengeException::class);
 
         // When
-        $manager->consume('never-issued', 'session-A');
+        $manager->consumeForRefresh('never-issued', 'session-A');
     }
 
     #[Test]
@@ -65,109 +84,105 @@ final class ChallengeManagerTest extends TestCase
         // Given
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $manager = new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300);
-        $challenge = $manager->issue('session-A');
+        $challenge = $manager->issueForRefresh('session-A');
 
         // When the clock moves past the TTL
         $clock->set(new DateTimeImmutable('2026-01-01T00:10:00+00:00'));
 
         // Then
         $this->expectException(InvalidChallengeException::class);
-        $manager->consume($challenge->value, 'session-A');
+        $manager->consumeForRefresh($challenge->value, 'session-A');
     }
 
     #[Test]
-    public function itRejectsAChallengeBoundToAnotherSession(): void
+    public function itRejectsARefreshChallengeIssuedForAnotherSession(): void
     {
         // Given
         $manager = $this->createManager();
-        $challenge = $manager->issue('session-A');
+        $challenge = $manager->issueForRefresh('session-A');
 
         // Then
         $this->expectException(InvalidChallengeException::class);
 
         // When consumed for a different session
-        $manager->consume($challenge->value, 'session-B');
+        $manager->consumeForRefresh($challenge->value, 'session-B');
     }
 
     #[Test]
-    public function itAcceptsAChallengeForItsBoundSession(): void
+    public function itRejectsARegistrationChallengeIssuedForAnotherUser(): void
     {
-        // Given
+        // Given a challenge issued at the login of "mallory"
         $manager = $this->createManager();
-        $challenge = $manager->issue('session-A');
-
-        // When / Then (no exception)
-        $manager->consume($challenge->value, 'session-A');
-        static::assertNotSame('', $challenge->value);
-    }
-
-    #[Test]
-    public function itPreservesTheProviderKeyWithATtlOverride(): void
-    {
-        $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
-        $manager = new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300);
-        $challenge = $manager->issue('session-A', null, 'provider-key', 900);
-
-        static::assertSame('provider-key', $challenge->providerKey);
-        static::assertSame($clock->now()->getTimestamp() + 900, $challenge->expiresAt);
-        static::assertSame('provider-key', $manager->consume($challenge->value, 'session-A')->providerKey);
-        static::assertSame($clock->now()->getTimestamp() + 300, $manager->issue()->expiresAt);
-    }
-
-    #[Test]
-    public function itRejectsAChallengeIssuedWithoutASubject(): void
-    {
-        // Given a challenge bound to nothing
-        $manager = $this->createManager();
-        $challenge = $manager->issue();
-
-        // Then
-        $this->expectException(InvalidChallengeException::class);
-
-        // When consumed for a session
-        $manager->consume($challenge->value, 'session-A');
-    }
-
-    #[Test]
-    public function itRejectsAConsumptionWithoutAnExpectedSubject(): void
-    {
-        // Given a challenge bound to a session
-        $manager = $this->createManager();
-        $challenge = $manager->issue('session-A');
-
-        // Then
-        $this->expectException(InvalidChallengeException::class);
-
-        // When consumed without saying what it is expected to be bound to
-        $manager->consume($challenge->value);
-    }
-
-    #[Test]
-    public function itKeepsRegistrationAndRefreshChallengesApart(): void
-    {
-        // Given a challenge issued for the registration of "alice"
-        $manager = $this->createManager();
-        $challenge = $manager->issue(Challenge::registrationSubject('alice'));
-
-        // Then
-        $this->expectException(InvalidChallengeException::class);
-
-        // When consumed for the refresh of a session named after the user
-        $manager->consume($challenge->value, 'alice');
-    }
-
-    #[Test]
-    public function itBindsARegistrationChallengeToItsUser(): void
-    {
-        // Given a challenge issued for the registration of "mallory"
-        $manager = $this->createManager();
-        $challenge = $manager->issue(Challenge::registrationSubject('mallory'));
+        $challenge = $manager->issueForRegistration('mallory');
 
         // Then
         $this->expectException(InvalidChallengeException::class);
 
         // When consumed for the registration of "alice"
-        $manager->consume($challenge->value, Challenge::registrationSubject('alice'));
+        $manager->consumeForRegistration($challenge->value, 'alice');
+    }
+
+    #[Test]
+    public function itRejectsARefreshChallengeForARegistration(): void
+    {
+        // Given a refresh challenge for a session named after a user
+        $manager = $this->createManager();
+        $challenge = $manager->issueForRefresh('alice');
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When consumed for the registration of that user
+        $manager->consumeForRegistration($challenge->value, 'alice');
+    }
+
+    #[Test]
+    public function itRejectsARegistrationChallengeForARefresh(): void
+    {
+        // Given a registration challenge for a user named after a session
+        $manager = $this->createManager();
+        $challenge = $manager->issueForRegistration('session-A');
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When consumed for the refresh of that session
+        $manager->consumeForRefresh($challenge->value, 'session-A');
+    }
+
+    #[Test]
+    public function itSpendsAChallengePresentedForTheWrongSubject(): void
+    {
+        // Given a challenge presented once for the wrong session
+        $manager = $this->createManager();
+        $challenge = $manager->issueForRefresh('session-A');
+
+        try {
+            $manager->consumeForRefresh($challenge->value, 'session-B');
+            static::fail('The challenge should have been rejected.');
+        } catch (InvalidChallengeException) {
+        }
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When presented again for the right session
+        $manager->consumeForRefresh($challenge->value, 'session-A');
+    }
+
+    #[Test]
+    public function itAppliesTheTtlOverrideToARefreshChallenge(): void
+    {
+        // Given
+        $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+        $manager = new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300);
+        $now = $clock->now()
+            ->getTimestamp();
+
+        // When / Then
+        static::assertSame($now + 900, $manager->issueForRefresh('session-A', 900)->expiresAt);
+        static::assertSame($now + 300, $manager->issueForRefresh('session-A')->expiresAt);
+        static::assertSame($now + 300, $manager->issueForRegistration('alice')->expiresAt);
     }
 
     private function createManager(): ChallengeManager
