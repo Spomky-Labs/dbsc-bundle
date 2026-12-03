@@ -51,6 +51,7 @@ security:
                 cookie:
                     name: 'dbsc_session'
                     lifetime: 600
+                    leeway: 30
                     path: '/'
                     domain: null
                     secure: true
@@ -98,8 +99,9 @@ success. A short lifetime is recommended.
 How long the **credential** (the binding) stays valid, in seconds, independently of the cookie.
 This is the durable, remember-me-like part: as long as the binding is valid, refreshes succeed and
 the user stays signed in even across cookie expiries and browser restarts. Once
-`createdAt + session_lifetime` is reached, the refresh endpoint terminates the session and the user
-must log in interactively again. `null` (default) never expires.
+`createdAt + session_lifetime` is reached, the bound cookie is refused on every request, the refresh
+endpoint terminates the session and deletes the binding, and the user must log in interactively
+again. `null` (default) never expires.
 
 Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
 often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
@@ -129,6 +131,12 @@ development and tests only. See [Production storage](storage.md).
 The attributes of the short-lived device-bound cookie. `lifetime` controls how often the browser
 refreshes; a short value (a few minutes) is typical. Keep `secure: true`, `http_only: true` and an
 appropriate `same_site`.
+
+The server enforces `lifetime` itself, not only the browser: each cookie value carries the time it
+was issued, and it is refused once `lifetime + leeway` seconds have passed. A copied cookie
+therefore stops working on schedule even when the legitimate browser is idle or offline and never
+refreshes. `leeway` (default `30`) absorbs network latency and clock drift between nodes; keep it
+small.
 
 > **Do not use a cookie-prefix name.** A `__Host-` or `__Secure-` prefixed cookie is **rejected by
 > the browser as a DBSC bound credential** (registration silently fails and no session is
