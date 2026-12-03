@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SpomkyLabs\DbscBundle\Tests\Unit\Protocol;
+
+use DateTimeImmutable;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
+use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
+use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
+use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
+use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
+use SpomkyLabs\DbscBundle\Protocol\RefreshHandler;
+use SpomkyLabs\DbscBundle\Protocol\SessionConfigFactoryInterface;
+use SpomkyLabs\DbscBundle\Protocol\TokenGeneratorInterface;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
+use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
+use SpomkyLabs\DbscBundle\Session\SessionBinding;
+use SpomkyLabs\DbscBundle\Tests\FixedClock;
+
+/**
+ * @internal
+ */
+final class RefreshHandlerTest extends TestCase
+{
+    private const NOW = 1_800_000_000;
+
+    #[Test]
+    public function itRotatesTheCookieTokenStampedWithItsIssueTime(): void
+    {
+        // Given a binding whose current token was issued ten minutes ago
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 600), self::NOW - 600);
+        $handler = $this->createHandler($repository);
+
+        // When
+        $issued = $handler->refresh('sid', 'proof', 'https://example.com');
+
+        // Then the new token carries the refresh time and replaces the old one in the binding
+        static::assertSame(BoundCookieToken::create('random', self::NOW), $issued->cookieValue);
+        static::assertSame($issued->cookieValue, $repository->findBySessionIdentifier('sid')?->cookieToken);
+    }
+
+    #[Test]
+    public function itDeletesABindingPastItsSessionLifetime(): void
+    {
+        // Given a binding created an hour ago, with a one-hour session lifetime
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 60), self::NOW - 3600);
+        $handler = $this->createHandler($repository, 3600);
+
+        // When
+        try {
+            $handler->refresh('sid', 'proof', 'https://example.com');
+            static::fail('The expired session was refreshed.');
+        } catch (SessionExpiredException) {
+        }
+
+        // Then the binding and its last cookie token are gone
+        static::assertNull($repository->findBySessionIdentifier('sid'));
+        static::assertNull($repository->findByCookieToken(BoundCookieToken::create('old', self::NOW - 60)));
+    }
+
+    private function createHandler(
+        InMemorySessionBindingRepository $repository,
+        ?int $sessionLifetime = null,
+    ): RefreshHandler {
+        $verifier = static::createStub(DeviceProofVerifierInterface::class);
+        $verifier->method('verifyRefresh')
+            ->willReturn(new DeviceProof([
+                'kty' => 'EC',
+            ], [
+                'jti' => 'challenge',
+            ]));
+        $challengeManager = static::createStub(ChallengeManagerInterface::class);
+        $challengeManager->method('consume')
+            ->willReturn(new Challenge('challenge', self::NOW + 300, 'sid'));
+        $tokens = static::createStub(TokenGeneratorInterface::class);
+        $tokens->method('generate')
+            ->willReturn('random');
+
+        return new RefreshHandler(
+            $verifier,
+            $challengeManager,
+            $repository,
+            static::createStub(SessionConfigFactoryInterface::class),
+            $tokens,
+            new FixedClock(new DateTimeImmutable('@' . self::NOW)),
+            $sessionLifetime,
+        );
+    }
+
+    private function repositoryWith(string $cookieToken, int $createdAt): InMemorySessionBindingRepository
+    {
+        $repository = new InMemorySessionBindingRepository();
+        $repository->save(new SessionBinding('sid', [
+            'kty' => 'EC',
+        ], 'alice', $createdAt, $cookieToken));
+
+        return $repository;
+    }
+}

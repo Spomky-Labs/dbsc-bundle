@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Tests\Unit\Security;
 
+use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionAuthenticator;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionToken;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
+use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -25,6 +28,12 @@ use Symfony\Component\Security\Core\User\UserProviderInterface;
 final class DeviceBoundSessionAuthenticatorTest extends TestCase
 {
     private const COOKIE = '__Host-Http-dbsc_session';
+
+    private const NOW = 1_800_000_000;
+
+    private const COOKIE_LIFETIME = 600;
+
+    private const COOKIE_LEEWAY = 30;
 
     #[Test]
     public function itLazilySupportsTheBoundCookieWhenNothingElseAuthenticated(): void
@@ -52,15 +61,12 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
     #[Test]
     public function itAuthenticatesTheUserBoundToTheCookieToken(): void
     {
-        // Given a binding whose rotating cookie token is "tok-1", regardless of the original login
-        $repository = new InMemorySessionBindingRepository();
-        $repository->save(new SessionBinding('sid', [
-            'kty' => 'EC',
-        ], 'alice', 1_000, 'tok-1'));
-        $authenticator = $this->createAuthenticator($repository);
+        // Given a binding whose rotating cookie token was issued 100 seconds ago, regardless of the original login
+        $token = BoundCookieToken::create('tok-1', self::NOW - 100);
+        $authenticator = $this->createAuthenticator($this->repositoryWith($token));
 
         // When
-        $passport = $authenticator->authenticate($this->requestWithCookie('tok-1'));
+        $passport = $authenticator->authenticate($this->requestWithCookie($token));
 
         // Then the user bound to the cookie is resolved from the firewall's provider
         static::assertSame('alice', $passport->getUser()->getUserIdentifier());
@@ -70,14 +76,11 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
     public function itFlagsTheTokenAsDeviceBoundForABoundSession(): void
     {
         // Given a binding with a real device key
-        $repository = new InMemorySessionBindingRepository();
-        $repository->save(new SessionBinding('sid', [
-            'kty' => 'EC',
-        ], 'alice', 1_000, 'tok-1'));
-        $authenticator = $this->createAuthenticator($repository);
+        $cookieToken = BoundCookieToken::create('tok-1', self::NOW - 100);
+        $authenticator = $this->createAuthenticator($this->repositoryWith($cookieToken));
 
         // When
-        $passport = $authenticator->authenticate($this->requestWithCookie('tok-1'));
+        $passport = $authenticator->authenticate($this->requestWithCookie($cookieToken));
         $token = $authenticator->createToken($passport, 'main');
 
         // Then
@@ -89,18 +92,75 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
     public function itFlagsTheTokenAsUnboundForASessionRegisteredWithNone(): void
     {
         // Given a binding recorded with the "none" placeholder key
+        $cookieToken = BoundCookieToken::create('tok-1', self::NOW - 100);
         $repository = new InMemorySessionBindingRepository();
-        $repository->save(new SessionBinding('sid', DeviceProof::UNBOUND_KEY, 'alice', 1_000, 'tok-1'));
+        $repository->save(new SessionBinding('sid', DeviceProof::UNBOUND_KEY, 'alice', self::NOW - 100, $cookieToken));
         $authenticator = $this->createAuthenticator($repository);
 
         // When
-        $passport = $authenticator->authenticate($this->requestWithCookie('tok-1'));
+        $passport = $authenticator->authenticate($this->requestWithCookie($cookieToken));
         $token = $authenticator->createToken($passport, 'main');
 
         // Then the application can tell the session carries no cookie-theft protection
         static::assertInstanceOf(DeviceBoundSessionToken::class, $token);
         static::assertFalse($token->isDeviceBound());
         static::assertFalse(unserialize(serialize($token))->isDeviceBound());
+    }
+
+    #[Test]
+    public function itAcceptsATokenWithinTheLeewayAfterItsLifetime(): void
+    {
+        // Given a token whose lifetime ended, but whose leeway has one second left
+        $token = BoundCookieToken::create('tok-1', self::NOW - self::COOKIE_LIFETIME - self::COOKIE_LEEWAY + 1);
+        $authenticator = $this->createAuthenticator($this->repositoryWith($token));
+
+        // When
+        $passport = $authenticator->authenticate($this->requestWithCookie($token));
+
+        // Then
+        static::assertSame('alice', $passport->getUser()->getUserIdentifier());
+    }
+
+    #[Test]
+    public function itRejectsATokenPastItsLifetimeEvenIfStillCurrent(): void
+    {
+        // Given a copied cookie replayed while the legitimate browser is idle: the token is still the binding's current one, but its lifetime and leeway have passed
+        $token = BoundCookieToken::create('tok-1', self::NOW - self::COOKIE_LIFETIME - self::COOKIE_LEEWAY);
+        $authenticator = $this->createAuthenticator($this->repositoryWith($token));
+
+        // Then
+        $this->expectException(AuthenticationException::class);
+
+        // When
+        $authenticator->authenticate($this->requestWithCookie($token));
+    }
+
+    #[Test]
+    public function itRejectsATokenWithoutAnIssueTime(): void
+    {
+        // Given a binding whose token was issued before tokens carried their issue time
+        $authenticator = $this->createAuthenticator($this->repositoryWith('tok-1'));
+
+        // Then
+        $this->expectException(AuthenticationException::class);
+
+        // When
+        $authenticator->authenticate($this->requestWithCookie('tok-1'));
+    }
+
+    #[Test]
+    public function itRejectsAFreshTokenOfABindingPastItsSessionLifetime(): void
+    {
+        // Given a fresh token on a binding created 3600 seconds ago, with a 3600-second session lifetime
+        $token = BoundCookieToken::create('tok-1', self::NOW - 10);
+        $repository = $this->repositoryWith($token, self::NOW - 3600);
+        $authenticator = $this->createAuthenticator($repository, sessionLifetime: 3600);
+
+        // Then
+        $this->expectException(AuthenticationException::class);
+
+        // When
+        $authenticator->authenticate($this->requestWithCookie($token));
     }
 
     #[Test]
@@ -113,12 +173,13 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
         $this->expectException(AuthenticationException::class);
 
         // When
-        $authenticator->authenticate($this->requestWithCookie('unknown'));
+        $authenticator->authenticate($this->requestWithCookie(BoundCookieToken::create('unknown', self::NOW)));
     }
 
     private function createAuthenticator(
         InMemorySessionBindingRepository $repository,
-        ?TokenStorageInterface $tokenStorage = null
+        ?TokenStorageInterface $tokenStorage = null,
+        ?int $sessionLifetime = null,
     ): DeviceBoundSessionAuthenticator {
         $provider = static::createStub(UserProviderInterface::class);
         $provider->method('loadUserByIdentifier')
@@ -129,7 +190,21 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
             $provider,
             self::COOKIE,
             $tokenStorage ?? new TokenStorage(),
+            new FixedClock(new DateTimeImmutable('@' . self::NOW)),
+            self::COOKIE_LIFETIME,
+            self::COOKIE_LEEWAY,
+            $sessionLifetime,
         );
+    }
+
+    private function repositoryWith(string $cookieToken, int $createdAt = self::NOW - 100): InMemorySessionBindingRepository
+    {
+        $repository = new InMemorySessionBindingRepository();
+        $repository->save(new SessionBinding('sid', [
+            'kty' => 'EC',
+        ], 'alice', $createdAt, $cookieToken));
+
+        return $repository;
     }
 
     private function requestWithCookie(string $value): Request

@@ -35,7 +35,9 @@ another device, because that device does not hold the private key and cannot pro
 
 DBSC removes the long-term value of a stolen cookie. The exposure of a copied cookie is bounded
 by the lifetime of the short bound cookie, after which a refresh is required and fails on a
-device that does not hold the key. There is no lasting account takeover from cookie theft alone.
+device that does not hold the key. The server enforces that lifetime itself, so the bound holds
+even when the legitimate browser stops refreshing. There is no lasting account takeover from
+cookie theft alone.
 
 DBSC does not replace login security, does not encrypt traffic and does not protect a cookie
 during the very short window before its first refresh. It is one layer among others (HTTPS,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\DbscBundle\Tests\Functional;
 
 use PHPUnit\Framework\Attributes\Test;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -24,13 +25,13 @@ final class FullReplacementFirewallTest extends WebTestCase
     #[Test]
     public function itAuthenticatesAProtectedRequestFromTheBoundCookie(): void
     {
-        // Given a registered binding whose current cookie token is "tok-1" for user "alice"
+        // Given a registered binding whose current cookie token was just issued for user "alice"
         $client = self::createClient();
-        $this->seedBinding('tok-1', 'alice');
+        $token = $this->seedBinding('tok-1', 'alice', time());
 
         // When the bound cookie is presented
         $client->getCookieJar()
-            ->set(new Cookie(self::COOKIE, 'tok-1'));
+            ->set(new Cookie(self::COOKIE, $token));
         $client->request('GET', '/secured');
 
         // Then the user is authenticated without any session cookie
@@ -43,9 +44,9 @@ final class FullReplacementFirewallTest extends WebTestCase
     {
         // Given a device-bound (remembered) session
         $client = self::createClient();
-        $this->seedBinding('tok-1', 'alice');
+        $token = $this->seedBinding('tok-1', 'alice', time());
         $client->getCookieJar()
-            ->set(new Cookie(self::COOKIE, 'tok-1'));
+            ->set(new Cookie(self::COOKIE, $token));
 
         // When a sensitive area requires IS_AUTHENTICATED_FULLY
         $client->request('GET', '/secured/fully');
@@ -72,23 +73,42 @@ final class FullReplacementFirewallTest extends WebTestCase
     {
         // Given a binding that has since rotated its token away from "old-token"
         $client = self::createClient();
-        $this->seedBinding('current-token', 'alice');
+        $this->seedBinding('current-token', 'alice', time());
 
         // When an out-of-date cookie is presented
         $client->getCookieJar()
-            ->set(new Cookie(self::COOKIE, 'old-token'));
+            ->set(new Cookie(self::COOKIE, BoundCookieToken::create('old-token', time())));
         $client->request('GET', '/secured');
 
         // Then access is denied
         static::assertSame(Response::HTTP_UNAUTHORIZED, $client->getResponse()->getStatusCode());
     }
 
-    private function seedBinding(string $cookieToken, string $userIdentifier): void
+    #[Test]
+    public function itDeniesACopiedCookieReplayedPastItsLifetime(): void
     {
+        // Given the binding's current token was issued an hour ago and the legitimate browser has not refreshed since
+        $client = self::createClient();
+        $token = $this->seedBinding('tok-1', 'alice', time() - 3600);
+
+        // When a copy of that cookie is replayed, ignoring the expiry the browser was given
+        $client->getCookieJar()
+            ->set(new Cookie(self::COOKIE, $token));
+        $client->request('GET', '/secured');
+
+        // Then access is denied: the server enforces the cookie lifetime itself
+        static::assertSame(Response::HTTP_UNAUTHORIZED, $client->getResponse()->getStatusCode());
+    }
+
+    private function seedBinding(string $random, string $userIdentifier, int $issuedAt): string
+    {
+        $cookieToken = BoundCookieToken::create($random, $issuedAt);
         /** @var SessionBindingRepository $repository */
         $repository = static::getContainer()->get('dbsc.binding_repository.secured');
-        $repository->save(new SessionBinding('sid-' . $cookieToken, [
+        $repository->save(new SessionBinding('sid-' . $random, [
             'kty' => 'EC',
-        ], $userIdentifier, 1_000, $cookieToken));
+        ], $userIdentifier, $issuedAt, $cookieToken));
+
+        return $cookieToken;
     }
 }
