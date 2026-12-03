@@ -50,7 +50,19 @@ The server verifies the signature against the embedded key (proof of possession)
 proof carries an `aud` claim, checks it matches the endpoint URL the request was sent to (a missing
 claim is tolerated, since the single-use challenge already binds the proof to its context). It then
 consumes the challenge, records the binding (session identifier, public key, the authenticated user,
-a rotating cookie token) and responds:
+a rotating cookie token) and responds as shown below.
+
+Registration is only granted to the interactive login that just happened:
+
+- the request must be authenticated, and not by a remembered credential (remember-me or a
+  device-bound cookie); otherwise it is refused with a `401`;
+- the challenge must be the one issued in the registration header at the login of that same user.
+  A challenge issued for another user, or by the refresh endpoint, is rejected.
+
+An authenticated session alone, for example a copied session cookie, is therefore not enough to
+bind a device key. Of the embedded key, only the public members of a supported key type (`EC`,
+`RSA`, `OKP`) are kept; an RSA key shorter than 2048 bits is refused.
+
 
 ```
 HTTP/1.1 200 OK
@@ -104,7 +116,10 @@ The server verifies the signature against the stored public key, consumes the ch
 the cookie token and responds with the same session configuration document and a new
 `Set-Cookie`. The browser then resumes the request it had deferred.
 
-An invalid or stale proof is answered with a fresh challenge (`403`) so the browser retries.
+An invalid or stale proof is answered with a fresh challenge (`403`) so the browser retries. A
+challenge is only ever issued for a session that has a binding, and only accepted for the session it
+was issued for; a request naming an unknown session gets no challenge and is terminated straight
+away.
 Termination comes in two flavours. An **unknown** session (revoked, or cleaned up at logout) is
 answered with a terminating `4xx` (`401`): the browser ends the session and stops refreshing, and
 the existence of the session id is not confirmed. An **expired** session (its durable

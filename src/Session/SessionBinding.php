@@ -36,6 +36,15 @@ final readonly class SessionBinding
     }
 
     /**
+     * Name of the HTTP session attribute that remembers which binding was registered from that
+     * session, so logout can delete it even when the bound cookie is not sent.
+     */
+    public static function sessionAttribute(string $cookieName): string
+    {
+        return '_dbsc.session_identifier.' . $cookieName;
+    }
+
+    /**
      * Returns a copy of the binding with a rotated bound-cookie token. Called on every
      * refresh so a captured cookie cannot be replayed once the next one is issued.
      */

@@ -6,6 +6,8 @@ namespace SpomkyLabs\DbscBundle\Tests\Functional;
 
 use PHPUnit\Framework\Attributes\Test;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
+use SpomkyLabs\DbscBundle\Session\SessionBinding;
+use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,8 +20,13 @@ final class RefreshEndpointTest extends WebTestCase
     #[Test]
     public function itAnswersWithAChallengeWhenNoProofIsProvided(): void
     {
-        // Given a refresh request carrying only the session id
+        // Given a refresh request carrying only the session id of a registered session
         $client = self::createClient();
+        /** @var SessionBindingRepository $repository */
+        $repository = static::getContainer()->get('dbsc.binding_repository.login');
+        $repository->save(new SessionBinding('session-1', [
+            'kty' => 'EC',
+        ], 'alice', time()));
 
         // When
         $client->request('POST', '/dbsc/login/refresh', [], [], [
@@ -33,6 +40,23 @@ final class RefreshEndpointTest extends WebTestCase
         $challenge = (string) $response->headers->get(SecureSessionHeaders::CHALLENGE);
         static::assertNotSame('', $challenge);
         static::assertStringContainsString('id="session-1"', $challenge);
+    }
+
+    #[Test]
+    public function itDoesNotIssueAChallengeForAnUnknownSession(): void
+    {
+        // Given a refresh request for a session that was never registered
+        $client = self::createClient();
+
+        // When
+        $client->request('POST', '/dbsc/login/refresh', [], [], [
+            'HTTP_' . str_replace('-', '_', strtoupper(SecureSessionHeaders::SESSION_ID)) => 'never-registered',
+        ]);
+
+        // Then the session is terminated and no challenge is minted
+        $response = $client->getResponse();
+        static::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        static::assertFalse($response->headers->has(SecureSessionHeaders::CHALLENGE));
     }
 
     #[Test]

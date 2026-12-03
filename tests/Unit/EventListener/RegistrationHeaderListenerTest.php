@@ -16,6 +16,7 @@ use SpomkyLabs\DbscBundle\Jwt\AlgorithmProvider;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionBadge;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
@@ -131,6 +132,8 @@ final class RegistrationHeaderListenerTest extends TestCase
             ->willReturn($passport);
         $event->method('getResponse')
             ->willReturn($response);
+        $event->method('getUser')
+            ->willReturn(new InMemoryUser('alice', null));
 
         return $event;
     }

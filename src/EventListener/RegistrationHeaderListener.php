@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\DbscBundle\EventListener;
 
 use function implode;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use SpomkyLabs\DbscBundle\Jwt\AlgorithmProviderInterface;
@@ -44,7 +45,10 @@ final readonly class RegistrationHeaderListener
         }
 
         $authorization = $badge->getAuthorization();
-        $challenge = $this->challengeManager->issue(null, $authorization);
+        $challenge = $this->challengeManager->issue(
+            Challenge::registrationSubject($event->getUser()->getUserIdentifier()),
+            $authorization,
+        );
         $algorithms = implode(' ', $this->algorithmProvider->getAllowedNames());
 
         $header = sprintf(

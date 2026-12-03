@@ -7,6 +7,7 @@ namespace SpomkyLabs\DbscBundle\Tests\Unit\Controller;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\Controller\RefreshController;
@@ -16,6 +17,8 @@ use SpomkyLabs\DbscBundle\Http\BoundCookieFactory;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use SpomkyLabs\DbscBundle\Protocol\RefreshHandlerInterface;
 use SpomkyLabs\DbscBundle\Protocol\SessionConfigFactory;
+use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
+use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -61,7 +64,49 @@ final class RefreshControllerTest extends TestCase
         static::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
     }
 
-    private function controller(RefreshHandlerInterface $handler): RefreshController
+    #[Test]
+    public function itChallengesAKnownSessionThatPresentsNoProof(): void
+    {
+        // Given a registered session
+        $bindings = new InMemorySessionBindingRepository();
+        $bindings->save(new SessionBinding('session-1', [
+            'kty' => 'EC',
+        ], 'alice'));
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When no proof is presented
+        $response = $this->controller(static::createStub(RefreshHandlerInterface::class), $bindings)
+            ->__invoke($request);
+
+        // Then the device is challenged
+        static::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        static::assertStringContainsString(
+            'id="session-1"',
+            (string) $response->headers->get(SecureSessionHeaders::CHALLENGE)
+        );
+    }
+
+    #[Test]
+    public function itDoesNotChallengeAnUnknownSession(): void
+    {
+        // Given a session identifier no binding exists for, here one shaped like a registration subject
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, Challenge::registrationSubject('alice'));
+
+        // When no proof is presented
+        $response = $this->controller(static::createStub(RefreshHandlerInterface::class))
+            ->__invoke($request);
+
+        // Then the session is terminated and no challenge is issued
+        static::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        static::assertFalse($response->headers->has(SecureSessionHeaders::CHALLENGE));
+    }
+
+    private function controller(
+        RefreshHandlerInterface $handler,
+        ?InMemorySessionBindingRepository $bindings = null,
+    ): RefreshController
     {
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $cookie = [
@@ -80,6 +125,7 @@ final class RefreshControllerTest extends TestCase
             new BoundCookieFactory($cookie),
             $clock,
             new SessionConfigFactory('/dbsc/refresh', $cookie),
+            $bindings ?? new InMemorySessionBindingRepository(),
         );
     }
 

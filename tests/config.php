@@ -75,6 +75,16 @@ return static function (ContainerConfigurator $container): void {
                     'authenticate' => true,
                 ],
             ],
+            'stateful' => [
+                'pattern' => '^/stateful',
+                'lazy' => true,
+                'provider' => 'in_memory',
+                'device_bound_session' => [
+                    'authenticate' => true,
+                    'register' => '/stateful/dbsc/register',
+                    'refresh' => '/stateful/dbsc/refresh',
+                ],
+            ],
             'main' => [
                 'lazy' => true,
                 'provider' => 'in_memory',
@@ -87,6 +97,14 @@ return static function (ContainerConfigurator $container): void {
             ],
             [
                 'path' => '^/secured',
+                'roles' => 'ROLE_USER',
+            ],
+            [
+                'path' => '^/stateful/dbsc',
+                'roles' => 'PUBLIC_ACCESS',
+            ],
+            [
+                'path' => '^/stateful',
                 'roles' => 'ROLE_USER',
             ],
         ],

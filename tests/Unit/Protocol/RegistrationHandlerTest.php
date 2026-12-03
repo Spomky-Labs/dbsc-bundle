@@ -14,8 +14,10 @@ use Jose\Component\Signature\Serializer\CompactSerializer;
 use const JSON_THROW_ON_ERROR;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
+use SpomkyLabs\DbscBundle\Exception\InvalidChallengeException;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Jwt\AlgorithmProvider;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifier;
@@ -48,7 +50,7 @@ final class RegistrationHandlerTest extends TestCase
     public function itRegistersWhenTheProofEchoesTheExpectedAuthorization(): void
     {
         // Given a challenge issued with an authorization value, and a proof echoing it back
-        $challenge = $this->challengeManager->issue(null, 'auth-token-123');
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('alice'), 'auth-token-123');
         $key = JWKFactory::createECKey('P-256');
         $proof = $this->sign($key, [
             'jti' => $challenge->value,
@@ -67,7 +69,7 @@ final class RegistrationHandlerTest extends TestCase
     public function itRejectsAProofThatDoesNotEchoTheAuthorization(): void
     {
         // Given a challenge bound to an authorization value
-        $challenge = $this->challengeManager->issue(null, 'auth-token-123');
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('alice'), 'auth-token-123');
         $key = JWKFactory::createECKey('P-256');
         $proof = $this->sign($key, [
             'jti' => $challenge->value,
@@ -86,7 +88,7 @@ final class RegistrationHandlerTest extends TestCase
     public function itRegistersWhenNoAuthorizationWasRequested(): void
     {
         // Given a plain challenge (no authorization) and a proof without one
-        $challenge = $this->challengeManager->issue();
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('alice'));
         $key = JWKFactory::createECKey('P-256');
         $proof = $this->sign($key, [
             'jti' => $challenge->value,
@@ -101,10 +103,78 @@ final class RegistrationHandlerTest extends TestCase
     }
 
     #[Test]
+    public function itRejectsAChallengeIssuedAtTheLoginOfAnotherUser(): void
+    {
+        // Given a challenge issued when "mallory" logged in, and a valid proof signing it
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('mallory'));
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When it is presented from a session authenticated as "alice"
+        $this->handler()
+            ->register($proof, 'alice', 'https://example.com');
+    }
+
+    #[Test]
+    public function itRejectsARefreshChallenge(): void
+    {
+        // Given a challenge issued by the refresh endpoint, and a valid proof signing it
+        $challenge = $this->challengeManager->issue('some-session');
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When it is presented to the registration step
+        $this->handler()
+            ->register($proof, 'alice', 'https://example.com');
+    }
+
+    #[Test]
+    public function itRejectsAChallengeIssuedWithoutASubject(): void
+    {
+        // Given a challenge bound to nothing, and a valid proof signing it
+        $challenge = $this->challengeManager->issue();
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When
+        $this->handler()
+            ->register($proof, 'alice', 'https://example.com');
+    }
+
+    #[Test]
+    public function itRefusesToRegisterWithoutAUser(): void
+    {
+        // Given a valid challenge and proof, but no authenticated user
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('alice'));
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // Then
+        $this->expectException(InvalidChallengeException::class);
+
+        // When
+        $this->handler()
+            ->register($proof, null, 'https://example.com');
+    }
+
+    #[Test]
     public function itIssuesAFirstCookieTokenStampedWithItsIssueTime(): void
     {
         // Given
-        $challenge = $this->challengeManager->issue();
+        $challenge = $this->challengeManager->issue(Challenge::registrationSubject('alice'));
         $proof = $this->sign(JWKFactory::createECKey('P-256'), [
             'jti' => $challenge->value,
         ]);

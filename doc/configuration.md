@@ -174,6 +174,11 @@ Logout cleanup is automatic: a per-firewall `LogoutEvent` listener deletes the b
 cookie can no longer be refreshed) and clears the bound cookie, exactly as Symfony's remember-me
 clears its persistent token and cookie. No application wiring is required.
 
+The binding is found from the bound cookie, from the security token when the user was
+authenticated from that cookie, and from the HTTP session it was registered in, so it is deleted
+even when the browser no longer sends the (expired) bound cookie. Only the binding of the device
+that logs out is deleted.
+
 ## Multiple firewalls
 
 Because configuration is per firewall, each firewall gets its own isolated graph: its own cookie,

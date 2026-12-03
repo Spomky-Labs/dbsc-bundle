@@ -60,10 +60,20 @@ to a particular login mechanism.
 
 ## What this protects
 
-The exposure window of a stolen cookie is bounded by `max(session TTL, bound-cookie TTL)`, and
-long-term persistence is eliminated: a stolen session cookie can no longer be turned into a
-durable session, because re-authentication is device-bound.
+A stolen cookie cannot be turned into a durable session:
 
-It does not make the short session cookie itself unstealable for its own lifetime, so keep the
-session short. Binding the session cookie directly, so that even it cannot be replayed, is a more
-invasive change that is out of scope for this idiomatic setup.
+- A copied **bound cookie** stops working once its lifetime (plus the leeway) has passed, or as soon
+  as the legitimate browser refreshes. It cannot be used to register another device key, because
+  registration refuses remembered authentications.
+- A **session opened from the bound cookie** (the session that follows a device-bound
+  re-authentication) is not trusted on its own. On every request the bound cookie is verified
+  again, and the session loses its authentication as soon as that cookie is missing, rotated away
+  or expired. A copied session cookie of that kind is worth no more than the bound cookie.
+- A copied session cookie cannot register a device key either: registration requires the challenge
+  issued at that user's own login.
+
+One window remains: the **session opened by the interactive login itself**. It is an ordinary
+Symfony session, not tied to the bound cookie, so a copy of its cookie stays usable for as long as
+that session lives, and a session that is used keeps itself alive. Keep that session short and
+give it an absolute lifetime, so the device-bound credential takes over quickly. Set
+`session_lifetime` so a binding does not live forever.

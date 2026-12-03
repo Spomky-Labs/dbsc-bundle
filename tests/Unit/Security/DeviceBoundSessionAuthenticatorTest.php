@@ -8,11 +8,14 @@ use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionAuthenticator;
+use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionToken;
 use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
@@ -54,6 +57,66 @@ final class DeviceBoundSessionAuthenticatorTest extends TestCase
 
         // Then the device-bound authenticator stays out of the way even with the cookie present
         static::assertFalse($authenticator->supports($this->requestWithCookie('whatever')));
+    }
+
+    #[Test]
+    public function itVerifiesADeviceBoundSessionTokenAgainEvenWithoutTheCookie(): void
+    {
+        // Given a device-bound token restored from the session
+        $tokenStorage = new TokenStorage();
+        $tokenStorage->setToken(new DeviceBoundSessionToken(new InMemoryUser('alice', null), 'main'));
+        $authenticator = $this->createAuthenticator(new InMemorySessionBindingRepository(), $tokenStorage);
+
+        // Then the authenticator takes the request, with or without the bound cookie
+        static::assertNull($authenticator->supports($this->requestWithCookie('whatever')));
+        static::assertNull($authenticator->supports(new Request()));
+    }
+
+    #[Test]
+    public function itStaysUndecidedOnceWhenASessionMayHoldADeviceBoundToken(): void
+    {
+        // Given a request carrying a session cookie but no bound cookie, before the session token is loaded
+        $authenticator = $this->createAuthenticator(new InMemorySessionBindingRepository());
+        $request = new Request([], [], [], [
+            'PHPSESSID' => 'abc',
+        ]);
+        $session = new Session(new MockArraySessionStorage());
+        $session->setName('PHPSESSID');
+        $request->setSession($session);
+
+        // Then the first call stays undecided, and the second (token loaded, none found) declines
+        static::assertNull($authenticator->supports($request));
+        static::assertFalse($authenticator->supports($request));
+    }
+
+    #[Test]
+    public function itDropsADeviceBoundSessionTokenWhenTheCookieFailsVerification(): void
+    {
+        // Given a device-bound token restored from the session
+        $tokenStorage = new TokenStorage();
+        $tokenStorage->setToken(new DeviceBoundSessionToken(new InMemoryUser('alice', null), 'main'));
+        $authenticator = $this->createAuthenticator(new InMemorySessionBindingRepository(), $tokenStorage);
+
+        // When the bound cookie fails verification
+        $authenticator->onAuthenticationFailure(new Request(), new AuthenticationException());
+
+        // Then the request continues unauthenticated
+        static::assertNull($tokenStorage->getToken());
+    }
+
+    #[Test]
+    public function itCarriesTheBindingIdentifierOnTheToken(): void
+    {
+        // Given
+        $token = BoundCookieToken::create('tok-1', self::NOW - 100);
+        $authenticator = $this->createAuthenticator($this->repositoryWith($token));
+
+        // When
+        $passport = $authenticator->authenticate($this->requestWithCookie($token));
+        $securityToken = $authenticator->createToken($passport, 'main');
+
+        // Then logout can find the binding from the token alone
+        static::assertSame('sid', $securityToken->getAttribute(DeviceBoundSessionToken::SESSION_IDENTIFIER));
     }
 
     #[Test]
