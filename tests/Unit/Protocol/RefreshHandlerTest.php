@@ -7,6 +7,7 @@ namespace SpomkyLabs\DbscBundle\Tests\Unit\Protocol;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
@@ -71,13 +72,16 @@ final class RefreshHandlerTest extends TestCase
             ], [
                 'jti' => 'challenge',
             ]));
+        $challengeManager = static::createStub(ChallengeManagerInterface::class);
+        $challengeManager->method('consume')
+            ->willReturn(new Challenge('challenge', self::NOW + 300, 'sid'));
         $tokens = static::createStub(TokenGeneratorInterface::class);
         $tokens->method('generate')
             ->willReturn('random');
 
         return new RefreshHandler(
             $verifier,
-            static::createStub(ChallengeManagerInterface::class),
+            $challengeManager,
             $repository,
             static::createStub(SessionConfigFactoryInterface::class),
             $tokens,
