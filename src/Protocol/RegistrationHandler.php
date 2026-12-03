@@ -52,7 +52,7 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
         }
 
         $expectedProviderKey = $challenge->providerKey;
-        if ($expectedProviderKey !== null && ! hash_equals($expectedProviderKey, $proof->keyThumbprint())) {
+        if ($expectedProviderKey !== null && (! $proof->isDeviceBound() || ! hash_equals($expectedProviderKey, $proof->keyThumbprint()))) {
             throw InvalidProofException::providerKeyMismatch();
         }
 
