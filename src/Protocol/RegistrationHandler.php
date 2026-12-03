@@ -9,6 +9,7 @@ use Psr\Clock\ClockInterface;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 
@@ -49,14 +50,15 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
             throw InvalidProofException::authorizationMismatch();
         }
 
+        $now = $this->clock->now()
+            ->getTimestamp();
         $sessionIdentifier = $this->tokens->generate();
-        $cookieToken = $this->tokens->generate();
+        $cookieToken = BoundCookieToken::create($this->tokens->generate(), $now);
         $this->bindings->save(new SessionBinding(
             $sessionIdentifier,
             $proof->publicKeyJwk,
             $userIdentifier,
-            $this->clock->now()
-                ->getTimestamp(),
+            $now,
             $cookieToken,
         ));
 

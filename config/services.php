@@ -182,6 +182,10 @@ return static function (ContainerConfigurator $container): void {
             abstract_arg('user provider, set by the security factory'),
             abstract_arg('cookie name, set by the security factory'),
             service('security.token_storage'),
+            service('clock'),
+            abstract_arg('cookie lifetime, set by the security factory'),
+            abstract_arg('cookie leeway, set by the security factory'),
+            abstract_arg('session lifetime, set by the security factory'),
         ]);
 
     // --- Cross-firewall infrastructure ------------------------------------------------------

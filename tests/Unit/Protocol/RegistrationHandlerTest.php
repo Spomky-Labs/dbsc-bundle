@@ -22,6 +22,7 @@ use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifier;
 use SpomkyLabs\DbscBundle\Protocol\RegistrationHandler;
 use SpomkyLabs\DbscBundle\Protocol\SessionConfigFactory;
 use SpomkyLabs\DbscBundle\Protocol\TokenGenerator;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 
@@ -97,6 +98,26 @@ final class RegistrationHandlerTest extends TestCase
 
         // Then
         static::assertNotNull($this->bindings->findBySessionIdentifier($issued->sessionIdentifier));
+    }
+
+    #[Test]
+    public function itIssuesAFirstCookieTokenStampedWithItsIssueTime(): void
+    {
+        // Given
+        $challenge = $this->challengeManager->issue();
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // When
+        $issued = $this->handler()
+            ->register($proof, 'alice', 'https://example.com');
+
+        // Then the token carries the registration time and is the one recorded in the binding
+        $now = $this->clock->now()
+            ->getTimestamp();
+        static::assertSame($now, BoundCookieToken::issuedAt($issued->cookieValue));
+        static::assertSame($now, $this->bindings->findByCookieToken($issued->cookieValue)?->createdAt);
     }
 
     private function handler(): RegistrationHandler

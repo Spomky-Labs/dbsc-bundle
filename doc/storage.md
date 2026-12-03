@@ -28,7 +28,11 @@ interface SessionBindingRepository
 ```
 
 `findByCookieToken` is on the hot path in the device-bound credential mode (it runs on every
-authenticated request), so index the cookie-token column. Register your implementation as a service
+authenticated request), so index the cookie-token column.
+
+Store the cookie token exactly as given and compare it as a whole. Its value is
+`<random>.<issued-at>` (54 characters with the default generator): the server reads the issue time
+from it to enforce the cookie lifetime, so a column that truncates it breaks authentication. Register your implementation as a service
 and reference it per firewall:
 
 ```yaml
