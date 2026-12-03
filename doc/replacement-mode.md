@@ -77,3 +77,57 @@ Symfony session, not tied to the bound cookie, so a copy of its cookie stays usa
 that session lives, and a session that is used keeps itself alive. Keep that session short and
 give it an absolute lifetime, so the device-bound credential takes over quickly. Set
 `session_lifetime` so a binding does not live forever.
+
+## Ending a device-bound session
+
+A binding ends in one of four ways:
+
+- **Logout.** The bundle deletes the binding of the device that logs out and clears its cookie. No
+  wiring is needed.
+- **`session_lifetime`.** Once it has elapsed, the cookie is refused and the next refresh deletes
+  the binding. It is `null` by default, which never expires: set it.
+- **Revocation by your application.** The bundle does not know when a password changes. Unlike
+  Symfony's remember-me, whose cookie stops working when the password hash changes, a binding
+  survives a password change until you delete it. Call
+  `SessionBindingRepository::deleteByUserIdentifier()` on a password change or reset, on "sign out
+  everywhere" and when an account is deactivated:
+
+  ```php
+  use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
+  use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+  public function __construct(
+      #[Autowire(service: 'dbsc.binding_repository.main')]
+      private SessionBindingRepository $bindings,
+  ) {
+  }
+
+  public function onPasswordChanged(UserInterface $user): void
+  {
+      $this->bindings->deleteByUserIdentifier($user->getUserIdentifier());
+  }
+  ```
+
+  The service id is `dbsc.binding_repository.<firewall>`; you can also inject your own repository
+  service directly.
+- **The user checker.** The user is reloaded from the user provider and passed through the
+  firewall's user checker on every device-bound authentication, so a disabled account is refused
+  even while its binding exists.
+
+Deleting a binding takes effect at once: the bound cookie no longer matches anything, so the next
+request it authenticates is refused, and so is the next refresh. It does not end a session opened by
+an interactive login, which is an ordinary Symfony session; invalidate those the way you already do.
+
+## Telling bound and unbound sessions apart
+
+If the firewall accepts the [`none` algorithm](protocol.md#unbound-sessions-the-none-algorithm),
+some sessions are not bound to a device key. The security token says which:
+
+```php
+use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionToken;
+
+$token = $security->getToken();
+$deviceBound = $token instanceof DeviceBoundSessionToken && $token->isDeviceBound();
+```
+
+Require a device-bound session, or a fresh login, for sensitive actions.

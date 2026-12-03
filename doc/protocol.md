@@ -50,7 +50,8 @@ claim, still accepted as a fallback). The `jti` claim carries the challenge from
 The server verifies the signature against the embedded key (proof of possession) and, when the
 proof carries an `aud` claim, checks it matches the endpoint URL the request was sent to (a missing
 claim is tolerated, since the single-use challenge already binds the proof to its context, unless
-the firewall sets [`require_audience`](configuration.md#require_audience)). It then
+the firewall sets [`require_audience`](configuration.md#require_audience)). That URL is built from
+the firewall's [`origin`](configuration.md#origin), or from the request host when it is not set. It then
 consumes the challenge, records the binding (session identifier, public key, the authenticated user,
 the digest of a rotating cookie token) and responds as shown below.
 
@@ -147,6 +148,7 @@ it can never be presented twice, even concurrently. Registration and refresh cha
 one is never accepted in place of the other. With a
 [`challenge_limiter`](configuration.md#challenge_limiter), a session that asks for challenges too
 fast gets a `429` with a `Retry-After` header instead.
+
 Termination comes in two flavours. An **unknown** session (revoked, or cleaned up at logout) is
 answered with a terminating `4xx` (`401`): the browser ends the session and stops refreshing, and
 the existence of the session id is not confirmed. An **expired** session (its durable
@@ -154,6 +156,23 @@ the existence of the session id is not confirmed. An **expired** session (its du
 document and a cleared bound cookie, the spec's deliberate "this session is over" signal. Either
 way the device is signed out even though it still holds the device key, because the server no longer
 issues a fresh cookie for it.
+
+### Responses at a glance
+
+| Endpoint | Situation | Response |
+| --- | --- | --- |
+| register | Proof accepted | `200`, session configuration, bound cookie |
+| register | Not authenticated, or authenticated by a remembered credential | `401` `authentication_required` |
+| register | Proof or challenge rejected | `400` `registration_failed` |
+| refresh | No `Sec-Secure-Session-Id` header | `400` `missing_session_id` |
+| refresh | No proof, or proof rejected, for a live session | `403` with `Secure-Session-Challenge` |
+| refresh | Proof accepted | `200`, session configuration, rotated bound cookie |
+| refresh | Unknown or revoked session | `401` `session_terminated` |
+| refresh | `session_lifetime` elapsed | `200` `{"continue": false}`, cleared cookie |
+| refresh | Challenge limiter exhausted | `429` `too_many_requests` with `Retry-After` |
+
+Rejections are logged with their reason (warning level); the response never says why a proof was
+refused.
 
 ## Federated sessions (key sharing)
 
@@ -197,6 +216,10 @@ The bundle implements both halves:
 
 Refresh and termination of a federated session are unchanged: the RP session has its own
 identifier, cookie and refresh endpoint; only the key is shared.
+
+Because the key is shared, a relying party can obtain proofs signed with it. What keeps such a
+proof from being accepted by the provider is its `aud` claim, so a session provider should set
+[`origin`](configuration.md#origin) and [`require_audience`](configuration.md#require_audience).
 
 ## Browser-skipped sessions
 

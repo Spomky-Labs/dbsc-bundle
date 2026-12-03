@@ -18,7 +18,8 @@ point the firewall at it. This is covered in [Production storage](storage.md).
 ## Per-firewall protocol services
 
 These are configured through the firewall options rather than replaced: the accepted algorithms
-(`algorithms`), the challenge lifetime (`challenge_ttl`) and the cookie attributes (`cookie`). Each
+(`algorithms`), the audience check (`origin`, `require_audience`), the challenges (`challenge_ttl`,
+`challenge_limiter`, `preprovision_challenge`) and the cookie attributes (`cookie`). Each
 firewall gets its own instance of the algorithm provider, proof verifier, challenge manager, cookie
 factory, session-config factory and the registration/refresh handlers, wired from those options.
 
@@ -32,6 +33,11 @@ factory, session-config factory and the registration/refresh handlers, wired fro
 | `Protocol\SessionConfigFactory` | Builds the session configuration document |
 | `Protocol\ChallengePreprovisioner` | Attaches the next challenge to successful responses (`preprovision_challenge`); `NullChallengePreprovisioner` otherwise |
 | `Http\BoundCookieFactory` | Builds the short-lived bound cookie |
+
+Each is registered as `dbsc.<name>.<firewall>`, for example `dbsc.refresh_handler.main`,
+`dbsc.challenge_manager.main` or `dbsc.binding_repository.main`. To change one, decorate that
+service; every class implements an interface of the same name (`RefreshHandlerInterface`,
+`ChallengeManagerInterface`, …).
 
 ## Global services
 

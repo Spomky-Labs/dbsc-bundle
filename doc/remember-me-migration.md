@@ -97,6 +97,10 @@ return new SelfValidatingPassport(
 );
 ```
 
+Outside the `dev` and `test` environments, also declare the two persistent stores on the firewall
+(`binding_repository` and `challenge_store`); the container does not compile without them. See
+[Production storage](storage.md).
+
 Now supporting browsers register a device-bound cookie while everyone keeps their remember-me
 cookie. Nothing about authentication changes yet. Watch real-world coverage in the web profiler's
 DBSC panel before going further. See [Additive mode](additive-mode.md).
@@ -157,6 +161,14 @@ return new SelfValidatingPassport(
 
 You may also remove the remember-me `token_provider` table once no remember-me cookies remain in
 the wild.
+
+## One thing that does change: password changes
+
+A signed remember-me cookie stops working when the user's password hash changes. A DBSC binding
+does not: it is tied to the device key, not to the password. Delete the user's bindings yourself
+when a password changes or an account is compromised, with
+`SessionBindingRepository::deleteByUserIdentifier()`; see
+[Ending a device-bound session](replacement-mode.md#ending-a-device-bound-session).
 
 ## Things that do not change
 

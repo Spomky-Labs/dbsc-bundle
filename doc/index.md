@@ -62,6 +62,12 @@ That's the whole base setup. A supporting browser now registers a device-bound c
 opts in with a `_device_bound_session` checkbox at login. [Additive mode](additive-mode.md) explains
 the badge, the checkbox and the `always` option.
 
+**5. Before production, plug in persistent stores.** The defaults keep bindings and challenges in
+memory, which only works in the `dev` and `test` environments: in any other environment the
+container refuses to compile until the firewall sets `binding_repository` and `challenge_store`.
+[Production storage](storage.md) shows how. Set the [`origin`](configuration.md#origin) of your
+application at the same time.
+
 ## Going further
 
 Each topic has its own page; pick what you need.
@@ -77,3 +83,7 @@ Each topic has its own page; pick what you need.
 | Go to production (shared, persistent stores) | [Production storage](storage.md) |
 | Customise internals or accept another algorithm | [Extending the bundle](extending.md) |
 | Inspect the wire protocol | [Protocol & endpoints](protocol.md) |
+| Share a device key between a provider and its relying parties | [Federated sessions](protocol.md#federated-sessions-key-sharing) |
+| Serve browsers that cannot hold a hardware key | [Unbound sessions](protocol.md#unbound-sessions-the-none-algorithm) |
+| See what happens on each request | [Web profiler](configuration.md#web-profiler) |
+| Move an application from 0.3 | [Upgrading to 0.4](upgrade-0.4.md) |

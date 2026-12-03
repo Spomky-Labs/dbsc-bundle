@@ -43,6 +43,24 @@ DBSC does not replace login security, does not encrypt traffic and does not prot
 during the very short window before its first refresh. It is one layer among others (HTTPS,
 HttpOnly, SameSite, strong login).
 
+Three limits are worth knowing:
+
+- The session opened by the interactive login is an ordinary session cookie. DBSC protects the
+  credential that outlives it; see
+  [what replacement mode protects](replacement-mode.md#what-this-protects).
+- Malware able to use the device key on the device itself is out of scope: DBSC stops a cookie from
+  being used elsewhere, not on the compromised machine.
+- A session registered with the `none` algorithm is not bound to a key and gets no theft
+  protection. It is off unless you enable it; see
+  [unbound sessions](protocol.md#unbound-sessions-the-none-algorithm).
+
+## What the server keeps
+
+For each registered device the server stores a **binding**: the session identifier, the device
+public key, the user identifier, the creation time and the digest of the current cookie token. The
+cookie value itself is never stored. Issued challenges are kept until they are spent or expire.
+Both live in stores you provide in production; see [Production storage](storage.md).
+
 ## Browser support and graceful degradation
 
 DBSC is driven by the browser. It is generally available in desktop Chrome: from Chrome 146 on

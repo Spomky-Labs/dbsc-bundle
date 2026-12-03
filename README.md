@@ -28,15 +28,45 @@ composer require spomky-labs/dbsc-bundle
 
 ## Getting started
 
-In **additive mode** a short, device-bound cookie is issued alongside your existing session,
-which stays authoritative. You opt in at login and allow the two endpoints; the firewall is
-unchanged.
+Import the routes, enable DBSC on the firewall that handles login and open its two endpoints:
 
-When you are ready, DBSC can take over the long-lived credential (the remember-me role) with a
-single firewall key (`device_bound_session: true`).
+```yaml
+# config/routes/dbsc.yaml
+dbsc:
+    resource: '@SpomkyLabsDbscBundle/config/routes.php'
+```
 
-See [Adoption modes](doc/modes.md) for both, including the opt-in badge and the access control
-to define.
+```yaml
+# config/packages/security.yaml
+security:
+    firewalls:
+        main:
+            device_bound_session: true
+    access_control:
+        - { path: ^/dbsc/main/refresh, roles: PUBLIC_ACCESS }
+        - { path: ^/dbsc/main/register, roles: IS_AUTHENTICATED_FULLY }
+```
+
+Then add a `DeviceBoundSessionBadge` to your login passport, as you would a `RememberMeBadge`.
+
+This is the **additive mode**: a short, device-bound cookie is issued alongside your existing
+session, which stays authoritative. When you are ready, `authenticate: true` lets DBSC take over
+the long-lived credential (the remember-me role). See [Adoption modes](doc/modes.md) for both.
+
+Outside the `dev` and `test` environments the bundle requires persistent, shared stores for its
+bindings and challenges; see [Production storage](doc/storage.md).
+
+## Features
+
+- Registration and refresh endpoints, one pair per firewall, with per-firewall configuration.
+- Additive mode, or full replacement of remember-me by a device-bound credential
+  (`IS_AUTHENTICATED_REMEMBERED`).
+- Server-side enforcement of the cookie and session lifetimes, single-use challenges, cookie
+  tokens stored as digests.
+- Pre-provisioned challenges, to refresh in a single request.
+- Federated sessions: a relying party shares the device key of a session provider.
+- Optional unbound sessions (`none` algorithm) for browsers without a hardware key.
+- Web profiler panel showing the configuration, the bindings and each DBSC exchange.
 
 ## Documentation
 
@@ -50,6 +80,7 @@ Full documentation lives in [`doc/`](doc/index.md):
 - [Protocol and endpoints](doc/protocol.md)
 - [Production storage](doc/storage.md)
 - [Extending the bundle](doc/extending.md)
+- [Upgrading from 0.3 to 0.4](doc/upgrade-0.4.md)
 
 ## License
 

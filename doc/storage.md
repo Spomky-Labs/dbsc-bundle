@@ -51,8 +51,9 @@ be replayed as a cookie.
 
 `deleteByUserIdentifier` removes every binding of a user. The bundle does not call it on its own:
 call it from your application whenever the account's credentials change or the account may be
-compromised (password change or reset, "sign out everywhere", account deactivation), so that all
-the user's device-bound sessions end at their next refresh.
+compromised (password change or reset, "sign out everywhere", account deactivation). The user's
+bound cookies are then refused at once and their refreshes are terminated; see
+[Ending a device-bound session](replacement-mode.md#ending-a-device-bound-session).
 
 Register your implementation as a service and reference it per firewall:
 
@@ -70,12 +71,15 @@ JWK as JSON, the user identifier, the cookie token digest, timestamps) and deleg
 deletions to the entity manager. Rotating the cookie token on refresh is a single DQL or SQL
 `UPDATE`, not a `persist` of the entity.
 
-> **Upgrading from 0.3.** The repository interface gained `rotateCookieToken`; add it to your
-> implementation as described above. Bindings written by 0.3 hold the cookie value itself. They keep working
-> without a migration: such a cookie is no longer recognised, the browser refreshes at its next
-> expiry (the refresh only relies on the session identifier and the device key) and the binding then
-> records a digest. To avoid that gap, replace the stored values by their digest when deploying, for
-> example `UPDATE dbsc_binding SET cookie_token = SHA2(cookie_token, 256)` on MySQL.
+A binding also records when it was created (`SessionBinding::$createdAt`), which
+[`session_lifetime`](configuration.md#session_lifetime) is measured from, and its key may be the
+placeholder `{"kty": "none"}` for an [unbound session](protocol.md#unbound-sessions-the-none-algorithm).
+Persist both as given. Expired bindings are deleted when their device next refreshes; a device that
+never comes back leaves its binding behind, so purge rows older than `session_lifetime`
+periodically.
+
+> **Upgrading from 0.3.** Both store contracts changed, and the cookie token is now stored as a
+> digest. See [Upgrading from 0.3 to 0.4](upgrade-0.4.md).
 
 ## Challenges
 
@@ -97,6 +101,11 @@ time, only one call may receive it. Use a single operation of your store for tha
 Redis, `DELETE … RETURNING` in SQL), never a read followed by a delete. A `Challenge` carries the
 session identifier (refresh), or the user identifier with the optional authorization value and
 provider key thumbprint (registration); persist all of them.
+
+Size the store for one entry per pending refresh. With
+[`preprovision_challenge`](configuration.md#preprovision_challenge) it also holds one entry per
+active session, kept for `cookie.lifetime + challenge_ttl` seconds. A
+[`challenge_limiter`](configuration.md#challenge_limiter) bounds what a single session can add.
 
 A cache pool (`Psr\Cache` or a Symfony cache adapter) backed by a shared store such as Redis is a
 natural fit, with the challenge TTL as the cache item lifetime. Register your store as a service

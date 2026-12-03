@@ -54,6 +54,8 @@ security:
                 # Lifetime of the credential (the binding), in seconds, independent of the cookie.
                 # null never expires.
                 session_lifetime: null
+
+                # Session scope
                 # Paths kept out of the session scope so their requests never trigger a refresh.
                 scope_exclude_paths: []
                 # Emit a site-scoped session (include_site: true) instead of origin-scoped.
@@ -107,24 +109,21 @@ intersected with the algorithms registered as services (see
 [Extending the bundle](extending.md#algorithms)). Keep it to `ES256` and `RS256` unless you have a
 specific reason to widen it.
 
-### `challenge_ttl`
+The device key must match the algorithm of the proof: an `ES256` proof only verifies with a `P-256`
+key (`ES384` with `P-384`, `ES512` with `P-521`), and an RSA key must be at least 2048 bits long.
 
-How long an issued challenge stays valid, in seconds (at least `1`). Challenges are single use: a
-presented challenge is consumed whether the proof is accepted or not. A short lifetime is
-recommended.
+Listing `none` accepts sessions that are **not bound to a device key**, for browsers that cannot
+hold one. They get the short cookie and the refresh cadence but no protection against cookie theft.
+Leave it out unless you need it, and read
+[Unbound sessions](protocol.md#unbound-sessions-the-none-algorithm) first.
 
-### `session_lifetime`
+### `require_audience`
 
-How long the **credential** (the binding) stays valid, in seconds, independently of the cookie.
-This is the durable, remember-me-like part: as long as the binding is valid, refreshes succeed and
-the user stays signed in even across cookie expiries and browser restarts. Once
-`createdAt + session_lifetime` is reached, the bound cookie is refused on every request, the refresh
-endpoint terminates the session and deletes the binding, and the user must log in interactively
-again. `null` (default) never expires; any other value must be at least `1`.
-
-Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
-often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
-itself lasts.
+A proof whose `aud` claim is present is always checked against the URL of the endpoint it was sent
+to. A proof without the claim is tolerated by default, because the single-use challenge already
+binds it to its context. Set `require_audience: true` to refuse it instead. Do so once the browsers
+you support all send the claim, and whenever several firewalls share a challenge store or a binding
+repository, so a proof made for one endpoint is never accepted by another.
 
 ### `origin`
 
@@ -146,6 +145,12 @@ origin: 'https://app.example.com'
 
 An application served on several hosts by the same firewall must leave `origin` to `null` and rely
 on trusted hosts.
+
+### `challenge_ttl`
+
+How long an issued challenge stays valid, in seconds (at least `1`). Challenges are single use: a
+presented challenge is consumed whether the proof is accepted or not. A short lifetime is
+recommended.
 
 ### `challenge_limiter`
 
@@ -173,6 +178,30 @@ challenge_limiter: limiter.dbsc_challenge
 Keep the limit well above normal use: when the bound cookie expires, the browser may start several
 refreshes at once (see [`scope_exclude_paths`](#scope_exclude_paths)). With `null` (default) there
 is no limit, so rate-limit the endpoint by other means.
+
+### `preprovision_challenge`
+
+By default every refresh takes two requests: an unsigned one answered by a `403` carrying the
+challenge, then the signed one. With `preprovision_challenge: true` the bundle attaches the next
+challenge to each successful registration and refresh response, the browser caches it, and the next
+refresh is a single signed request.
+
+The cost is storage: each active session keeps one challenge in the store for
+`cookie.lifetime + challenge_ttl` seconds. A browser that lost its cached challenge falls back to
+the two-request exchange. See [Protocol](protocol.md#pre-provisioned-challenges).
+
+### `session_lifetime`
+
+How long the **credential** (the binding) stays valid, in seconds, independently of the cookie.
+This is the durable, remember-me-like part: as long as the binding is valid, refreshes succeed and
+the user stays signed in even across cookie expiries and browser restarts. Once
+`createdAt + session_lifetime` is reached, the bound cookie is refused on every request, the refresh
+endpoint terminates the session and deletes the binding, and the user must log in interactively
+again. `null` (default) never expires; any other value must be at least `1`.
+
+Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
+often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
+itself lasts.
 
 ### `scope_exclude_paths`
 
@@ -215,14 +244,6 @@ development and tests only. Outside the `dev` and `test` environments both optio
 the container refuses to compile a firewall that would run on the in-memory stores. See
 [Production storage](storage.md).
 
-### `require_audience`
-
-A proof whose `aud` claim is present is always checked against the URL of the endpoint it was sent
-to. A proof without the claim is tolerated by default, because the single-use challenge already
-binds it to its context. Set `require_audience: true` to refuse it instead. Do so once the browsers
-you support all send the claim, and whenever several firewalls share a challenge store or a binding
-repository, so a proof made for one endpoint is never accepted by another.
-
 ### `cookie`
 
 The attributes of the short-lived device-bound cookie. `lifetime` (at least `1`) controls how often
@@ -256,8 +277,28 @@ that logs out is deleted.
 
 Because configuration is per firewall, each firewall gets its own isolated graph: its own cookie,
 endpoints, algorithms and stores. Two firewalls can run DBSC in different modes side by side, for
-example an additive `main` firewall and a full-replacement `api` firewall, without sharing any
+example an additive `main` firewall and a full-replacement `admin` firewall, without sharing any
 state.
+
+Give each firewall its own cookie name, and its own stores. If two firewalls must share a challenge
+store or a binding repository, enable `require_audience` on both so a proof made for one endpoint
+is not accepted by the other. The registration endpoint of a firewall must be served by that
+firewall, since it reads the logged-in user from it.
+
+## Web profiler
+
+With `symfony/web-profiler-bundle` installed, the profiler gets a DBSC panel with three tabs:
+
+- **Endpoint activity**: for a request to a registration or refresh endpoint, the outcome, the
+  decoded proof, the challenge issued and the cookie set or cleared.
+- **Login registration**: the `Secure-Session-Registration` header emitted by a login, and the
+  `Secure-Session-Skipped` header when the browser sent one.
+- **Firewalls & configuration**: the resolved options of every DBSC firewall and, when the request
+  carries a bound cookie, the binding it matches (session identifier, user, key, bound or unbound).
+
+The registration and refresh requests are made by the browser itself, not by your pages, so look
+for them in the profiler's request list rather than in the toolbar. The proof is decoded for
+display only; its signature is not verified by the panel.
 
 ## Federation (global)
 

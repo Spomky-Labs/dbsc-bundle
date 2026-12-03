@@ -3,11 +3,18 @@
 ## Requirements
 
 - PHP 8.2 or higher
-- Symfony 7.4 or 8.0 (security, http-foundation, http-kernel, routing, config)
+- Symfony 7.4 or 8.x (security, http-foundation, http-kernel, routing, config)
 - A firewall: the bundle relies on the Security component to know who the authenticated user is
 
 The JWS verification relies on [web-token/jwt-library](https://github.com/web-token/jwt-framework),
 which is pulled in automatically.
+
+Two packages are optional:
+
+- `symfony/rate-limiter`, to cap the refresh challenges of a session with the
+  [`challenge_limiter`](configuration.md#challenge_limiter) option;
+- `symfony/web-profiler-bundle`, to get the [DBSC panel](configuration.md#web-profiler) in the
+  profiler.
 
 ## Composer
 
@@ -50,4 +57,6 @@ is harmless.
 - Review the [configuration reference](configuration.md) to tune cookie attributes, the
   accepted algorithms or the challenge lifetime.
 - Before production, replace the default in-memory stores with shared ones: see
-  [Production storage](storage.md).
+  [Production storage](storage.md). This is not optional: outside the `dev` and `test`
+  environments the container does not compile without them.
+- Coming from 0.3? Read [Upgrading from 0.3 to 0.4](upgrade-0.4.md).
