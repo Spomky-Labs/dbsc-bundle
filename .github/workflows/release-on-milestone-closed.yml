@@ -2,7 +2,7 @@
 
 name: "Automatic Releases"
 
-# The five commands must stay steps of a single job: "release" runs
+# The four commands must stay steps of a single job: "release" runs
 # `git checkout <release branch>`, which is what makes that branch available
 # locally, and the following commands require it. Splitting them into separate
 # jobs gives each one a fresh checkout of the default branch, so every release
@@ -53,17 +53,6 @@ jobs:
         env:
           "SHELL_VERBOSITY": "3"
           "GITHUB_TOKEN": ${{ secrets.ORGANIZATION_ADMIN_TOKEN }}
-          "SIGNING_SECRET_KEY": ${{ secrets.SIGNING_SECRET_KEY }}
-          "GIT_AUTHOR_NAME": ${{ secrets.GIT_AUTHOR_NAME }}
-          "GIT_AUTHOR_EMAIL": ${{ secrets.GIT_AUTHOR_EMAIL }}
-
-      - name: "Bump Changelog Version On Originating Release Branch"
-        uses: "laminas/automatic-releases@1.25.0"
-        with:
-          command-name: "laminas:automatic-releases:bump-changelog"
-        env:
-          "SHELL_VERBOSITY": "3"
-          "GITHUB_TOKEN": ${{ secrets.GITHUB_TOKEN }}
           "SIGNING_SECRET_KEY": ${{ secrets.SIGNING_SECRET_KEY }}
           "GIT_AUTHOR_NAME": ${{ secrets.GIT_AUTHOR_NAME }}
           "GIT_AUTHOR_EMAIL": ${{ secrets.GIT_AUTHOR_EMAIL }}
