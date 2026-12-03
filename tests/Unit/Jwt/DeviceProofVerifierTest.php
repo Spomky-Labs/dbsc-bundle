@@ -142,6 +142,42 @@ final class DeviceProofVerifierTest extends TestCase
     }
 
     #[Test]
+    public function itRejectsAProofWithoutAnAudienceClaimWhenTheClaimIsRequired(): void
+    {
+        // Given a verifier that requires the audience, and a proof that carries none
+        $key = JWKFactory::createECKey('P-256');
+        $verifier = new DeviceProofVerifier(new AlgorithmProvider([new ES256()], ['ES256']), true);
+        $token = $this->sign($key, [
+            'jti' => 'c',
+        ], jwk: $key->toPublic()->all());
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('no "aud" claim');
+
+        // When
+        $verifier->verifyRegistration($token, 'https://example.com/dbsc/register');
+    }
+
+    #[Test]
+    public function itAcceptsAMatchingAudienceWhenTheClaimIsRequired(): void
+    {
+        // Given a verifier that requires the audience, and a proof made for this endpoint
+        $key = JWKFactory::createECKey('P-256');
+        $verifier = new DeviceProofVerifier(new AlgorithmProvider([new ES256()], ['ES256']), true);
+        $token = $this->sign($key, [
+            'jti' => 'c',
+            'aud' => 'https://example.com/dbsc/register',
+        ], jwk: $key->toPublic()->all());
+
+        // When
+        $proof = $verifier->verifyRegistration($token, 'https://example.com/dbsc/register');
+
+        // Then
+        static::assertSame('https://example.com/dbsc/register', $proof->audience());
+    }
+
+    #[Test]
     public function itRejectsAProofSignedByAnotherKey(): void
     {
         // Given a proof signed by a different key than the stored one

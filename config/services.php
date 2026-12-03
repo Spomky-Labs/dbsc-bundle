@@ -85,7 +85,10 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set('dbsc.device_proof_verifier', DeviceProofVerifier::class)
         ->abstract()
-        ->args([abstract_arg('algorithm provider, set by the security factory')]);
+        ->args([
+            abstract_arg('algorithm provider, set by the security factory'),
+            abstract_arg('require the aud claim, set by the security factory'),
+        ]);
 
     $services->set('dbsc.challenge_store', InMemoryChallengeStore::class)
         ->abstract()

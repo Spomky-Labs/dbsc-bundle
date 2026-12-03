@@ -7,8 +7,10 @@ namespace SpomkyLabs\DbscBundle\Tests\Functional;
 use PHPUnit\Framework\Attributes\Test;
 use SpomkyLabs\DbscBundle\Protocol\RefreshHandlerInterface;
 use SpomkyLabs\DbscBundle\Protocol\RegistrationHandlerInterface;
+use SpomkyLabs\DbscBundle\Tests\AppKernel;
 use Symfony\Bundle\FrameworkBundle\Routing\Router;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 /**
  * @internal
@@ -65,5 +67,19 @@ final class ContainerTest extends KernelTestCase
             $router->getRouteCollection()
                 ->get('dbsc_well_known')?->getPath()
         );
+    }
+
+    #[Test]
+    public function itRefusesTheInMemoryStoresOutsideTheDevAndTestEnvironments(): void
+    {
+        // Given the test configuration, which keeps the default in-memory stores, in the "prod" environment
+        $kernel = new AppKernel('prod');
+
+        // Then
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('must set "binding_repository" and "challenge_store" in the "prod" environment');
+
+        // When
+        $kernel->boot();
     }
 }

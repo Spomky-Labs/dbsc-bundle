@@ -36,6 +36,8 @@ security:
                 # Adding 'none' accepts unbound sessions from browsers that cannot hold a device
                 # key: DBSC session management, but NO cookie-theft protection (see protocol.md).
                 algorithms: ['ES256', 'RS256']
+                # Refuse a proof without an "aud" claim (a present claim is always checked).
+                require_audience: false
                 # Lifetime of a single-use challenge, in seconds.
                 challenge_ttl: 300
                 # Attach the next refresh challenge to successful registration/refresh responses,
@@ -156,7 +158,17 @@ allowed_refresh_initiators:
 
 The service ids of your persistent stores for this firewall. Left at `null`, the bundle uses
 in-memory stores that are wiped on every process and not shared between nodes, fine for
-development and tests only. See [Production storage](storage.md).
+development and tests only. Outside the `dev` and `test` environments both options are required:
+the container refuses to compile a firewall that would run on the in-memory stores. See
+[Production storage](storage.md).
+
+### `require_audience`
+
+A proof whose `aud` claim is present is always checked against the URL of the endpoint it was sent
+to. A proof without the claim is tolerated by default, because the single-use challenge already
+binds it to its context. Set `require_audience: true` to refuse it instead. Do so once the browsers
+you support all send the claim, and whenever several firewalls share a challenge store or a binding
+repository, so a proof made for one endpoint is never accepted by another.
 
 ### `cookie`
 

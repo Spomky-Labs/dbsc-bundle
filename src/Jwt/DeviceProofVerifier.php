@@ -62,8 +62,12 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
 
     private JWSVerifier $verifier;
 
+    /**
+     * @param bool $requireAudience true refuses a proof without an `aud` claim instead of tolerating it
+     */
     public function __construct(
         private AlgorithmProviderInterface $algorithmProvider,
+        private bool $requireAudience = false,
     ) {
         $this->serializer = new CompactSerializer();
         $this->verifier = new JWSVerifier($this->algorithmProvider->getManager());
@@ -135,14 +139,23 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
     }
 
     /**
-     * Rejects a proof whose `aud` claim, when present, does not match the endpoint it was sent to.
-     * A missing claim is tolerated: not every browser sets it, and the single-use challenge already
-     * binds the proof to a context.
+     * Rejects a proof whose `aud` claim does not match the endpoint it was sent to. A missing claim
+     * is tolerated by default, since not every browser sets it and the single-use challenge already
+     * binds the proof to a context; with `$requireAudience` it is refused, which keeps a proof made
+     * for one endpoint from being accepted by another that shares its stores.
      */
     private function assertAudience(DeviceProof $proof, ?string $expectedAudience): void
     {
+        if ($expectedAudience === null) {
+            return;
+        }
+
         $audience = $proof->audience();
-        if ($expectedAudience === null || $audience === null) {
+        if ($audience === null) {
+            if ($this->requireAudience) {
+                throw InvalidProofException::missingAudience();
+            }
+
             return;
         }
 

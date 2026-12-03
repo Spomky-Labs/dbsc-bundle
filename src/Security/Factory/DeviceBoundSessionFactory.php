@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Security\Factory;
 
+use function implode;
+use function in_array;
+use function is_string;
+use function sprintf;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\AuthenticatorFactoryInterface;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeDefinition;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -33,6 +38,11 @@ use Symfony\Component\Security\Http\Event\LogoutEvent;
 final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
 {
     public const PRIORITY = -45;
+
+    /**
+     * Environments in which the per-firewall in-memory stores are accepted.
+     */
+    private const VOLATILE_STORE_ENVIRONMENTS = ['dev', 'test'];
 
     /**
      * Just above remember-me: a passive credential that must not pre-empt interactive
@@ -80,6 +90,12 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->scalarPrototype()
             ->end()
             ->defaultValue(['ES256', 'RS256'])
+            ->end()
+            ->booleanNode('require_audience')
+            ->info(
+                'Refuse a proof that carries no "aud" claim. False tolerates it (a present claim is always checked against the endpoint URL). Enable it once the browsers you support all send the claim, and whenever several firewalls share a challenge store or a binding repository.'
+            )
+            ->defaultFalse()
             ->end()
             ->scalarNode('binding_repository')
             ->info('Service id of a persistent SessionBindingRepository. Null keeps a per-firewall in-memory store.')
@@ -225,7 +241,10 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
 
         $verifierId = 'dbsc.device_proof_verifier.' . $firewallName;
         $container->setDefinition($verifierId, new ChildDefinition('dbsc.device_proof_verifier'))
-            ->replaceArgument(0, new Reference($algorithmProviderId));
+            ->replaceArgument(0, new Reference($algorithmProviderId))
+            ->replaceArgument(1, $config['require_audience'] === true);
+
+        $this->assertPersistentStores($container, $firewallName, $bindingRepository, $challengeStore);
 
         $challengeStoreId = 'dbsc.challenge_store.' . $firewallName;
         if ($challengeStore !== null) {
@@ -346,6 +365,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             'cookie_name' => $cookie['name'],
             'cookie' => $cookie,
             'algorithms' => $algorithms,
+            'require_audience' => $config['require_audience'] === true,
             'challenge_ttl' => $challengeTtl,
             'preprovision_challenge' => $preprovisionChallenge,
             'session_lifetime' => $sessionLifetime,
@@ -374,6 +394,44 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->replaceArgument(7, $sessionLifetime);
 
         return $authenticatorId;
+    }
+
+    /**
+     * Refuses to build a firewall that would run on the in-memory stores outside the `dev` and
+     * `test` environments: they are wiped with every PHP process and never shared between nodes,
+     * so challenges would not be found on the next request and bindings would not survive it.
+     */
+    private function assertPersistentStores(
+        ContainerBuilder $container,
+        string $firewallName,
+        ?string $bindingRepository,
+        ?string $challengeStore,
+    ): void {
+        $environment = $container->hasParameter('kernel.environment')
+            ? $container->getParameter('kernel.environment')
+            : null;
+        if (! is_string($environment) || in_array($environment, self::VOLATILE_STORE_ENVIRONMENTS, true)) {
+            return;
+        }
+
+        $missing = [];
+        if ($bindingRepository === null) {
+            $missing[] = 'binding_repository';
+        }
+        if ($challengeStore === null) {
+            $missing[] = 'challenge_store';
+        }
+        if ($missing === []) {
+            return;
+        }
+
+        throw new InvalidConfigurationException(sprintf(
+            'The "device_bound_session" configuration of the "%s" firewall must set "%s" in the "%s" environment: the default in-memory stores are only meant for the "%s" environments.',
+            $firewallName,
+            implode('" and "', $missing),
+            $environment,
+            implode('" and "', self::VOLATILE_STORE_ENVIRONMENTS),
+        ));
     }
 
     /**

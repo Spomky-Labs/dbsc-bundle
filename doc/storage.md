@@ -6,7 +6,9 @@ wiped on every process and are not shared between nodes. They are meant for deve
 only.
 
 A production deployment, and any deployment running more than one process, must replace them with
-shared, persistent stores.
+shared, persistent stores. The bundle enforces it: outside the `dev` and `test` environments the
+container does not compile unless the firewall sets both `binding_repository` and
+`challenge_store`.
 
 ## Session bindings
 

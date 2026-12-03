@@ -49,7 +49,8 @@ claim, still accepted as a fallback). The `jti` claim carries the challenge from
 
 The server verifies the signature against the embedded key (proof of possession) and, when the
 proof carries an `aud` claim, checks it matches the endpoint URL the request was sent to (a missing
-claim is tolerated, since the single-use challenge already binds the proof to its context). It then
+claim is tolerated, since the single-use challenge already binds the proof to its context, unless
+the firewall sets [`require_audience`](configuration.md#require_audience)). It then
 consumes the challenge, records the binding (session identifier, public key, the authenticated user,
 the digest of a rotating cookie token) and responds as shown below.
 

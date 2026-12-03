@@ -58,6 +58,11 @@ final class InvalidProofException extends DbscException
         return new self('The registration proof does not embed the key announced as "provider_key".');
     }
 
+    public static function missingAudience(): self
+    {
+        return new self('The proof carries no "aud" claim, and the firewall requires one.');
+    }
+
     public static function audienceMismatch(string $expected, string $actual): self
     {
         return new self(sprintf('The proof "aud" is "%s", expected "%s".', $actual, $expected));
