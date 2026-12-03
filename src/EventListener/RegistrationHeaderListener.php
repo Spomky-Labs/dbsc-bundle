@@ -24,6 +24,9 @@ use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
  * When the badge names a session provider, the `provider_key`, `provider_session_id` and
  * `provider_url` parameters ask the browser to reuse that provider's device key, and the
  * expected key thumbprint is bound to the challenge for the registration handler to check.
+ *
+ * Every parameter is written as an escaped structured-field string, so a value supplied by a
+ * session provider or by the application cannot alter the rest of the header.
  */
 final readonly class RegistrationHeaderListener
 {
@@ -58,20 +61,20 @@ final readonly class RegistrationHeaderListener
         $algorithms = implode(' ', $this->algorithmProvider->getAllowedNames());
 
         $header = sprintf(
-            '(%s);challenge="%s";path="%s"',
+            '(%s);challenge=%s;path=%s',
             $algorithms,
-            $challenge->value,
-            $this->registrationPath,
+            SecureSessionHeaders::quotedString($challenge->value),
+            SecureSessionHeaders::quotedString($this->registrationPath),
         );
         if ($authorization !== null) {
-            $header .= sprintf(';authorization="%s"', $authorization);
+            $header .= sprintf(';authorization=%s', SecureSessionHeaders::quotedString($authorization));
         }
         if ($provider !== null) {
             $header .= sprintf(
-                ';provider_key="%s";provider_session_id="%s";provider_url="%s"',
-                $provider->keyThumbprint,
-                $provider->sessionId,
-                $provider->url,
+                ';provider_key=%s;provider_session_id=%s;provider_url=%s',
+                SecureSessionHeaders::quotedString($provider->keyThumbprint),
+                SecureSessionHeaders::quotedString($provider->sessionId),
+                SecureSessionHeaders::quotedString($provider->url),
             );
         }
 

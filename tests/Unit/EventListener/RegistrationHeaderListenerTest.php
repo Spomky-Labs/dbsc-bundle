@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\DbscBundle\Tests\Unit\EventListener;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 use Jose\Component\Signature\Algorithm\ES256;
 use Jose\Component\Signature\Algorithm\None;
 use PHPUnit\Framework\Attributes\Test;
@@ -180,9 +181,45 @@ final class RegistrationHeaderListenerTest extends TestCase
         static::assertFalse($response->headers->has(SecureSessionHeaders::REGISTRATION));
     }
 
-    /**
-     * @param list<string> $algorithms
-     */
+    #[Test]
+    public function itEscapesParametersSoAValueCannotAlterTheHeader(): void
+    {
+        // Given a provider session id, received from outside, that tries to close its string and add a parameter
+        $response = new Response();
+        $passport = new SelfValidatingPassport(new UserBadge('alice'));
+        $passport->addBadge(
+            (new DeviceBoundSessionBadge())
+                ->enable()
+                ->setAuthorization('a\\b')
+                ->setProvider(new SessionProvider('https://idp.example', 'sid";path="/evil', 'thumbprint')),
+        );
+
+        // When
+        $this->listener()
+            ->onLoginSuccess($this->event($passport, $response));
+
+        // Then the quote and the backslash are escaped inside their own strings
+        $header = (string) $response->headers->get(SecureSessionHeaders::REGISTRATION);
+        static::assertStringContainsString(';provider_session_id="sid\\";path=\\"/evil";', $header);
+        static::assertStringContainsString(';authorization="a\\\\b";', $header);
+        static::assertSame(1, substr_count($header, ';path="'));
+    }
+
+    #[Test]
+    public function itRefusesAParameterThatAStructuredFieldStringCannotCarry(): void
+    {
+        // Given an authorization value containing a line break
+        $passport = new SelfValidatingPassport(new UserBadge('alice'));
+        $passport->addBadge((new DeviceBoundSessionBadge())->enable()->setAuthorization("a\r\nX-Injected: 1"));
+
+        // Then
+        $this->expectException(InvalidArgumentException::class);
+
+        // When
+        $this->listener()
+            ->onLoginSuccess($this->event($passport, new Response()));
+    }
+
     private function listener(?InMemoryChallengeStore $store = null, ?FixedClock $clock = null, array $algorithms = ['ES256']): RegistrationHeaderListener
     {
         $clock ??= new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));

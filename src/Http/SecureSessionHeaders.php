@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Http;
 
+use InvalidArgumentException;
+use function preg_match;
 use function sprintf;
+use function strtr;
 
 /**
  * Header names used by the DBSC protocol.
@@ -61,6 +64,26 @@ final class SecureSessionHeaders
      */
     public static function challengeValue(string $challenge, string $sessionIdentifier): string
     {
-        return sprintf('"%s";id="%s"', $challenge, $sessionIdentifier);
+        return sprintf('%s;id=%s', self::quotedString($challenge), self::quotedString($sessionIdentifier));
+    }
+
+    /**
+     * Serializes a value as a structured-field string (RFC 8941 § 3.3.3): wrapped in double
+     * quotes, with `"` and `\\` escaped. A value outside printable ASCII cannot be carried by a
+     * structured-field string and is refused, so a value coming from outside the application can
+     * neither close the string early nor add parameters to the header it is written in.
+     */
+    public static function quotedString(string $value): string
+    {
+        if (preg_match('/^[\x20-\x7E]*$/', $value) !== 1) {
+            throw new InvalidArgumentException(
+                'A structured-field string only carries printable ASCII characters.'
+            );
+        }
+
+        return '"' . strtr($value, [
+            '\\' => '\\\\',
+            '"' => '\\"',
+        ]) . '"';
     }
 }
