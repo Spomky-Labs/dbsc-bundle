@@ -144,7 +144,9 @@ challenge is only ever issued for a session that has a live binding, and only ac
 session it was issued for; a request naming an unknown session gets no challenge and is terminated
 straight away. A presented challenge is removed from the store before anything else is checked, so
 it can never be presented twice, even concurrently. Registration and refresh challenges are distinct:
-one is never accepted in place of the other.
+one is never accepted in place of the other. With a
+[`challenge_limiter`](configuration.md#challenge_limiter), a session that asks for challenges too
+fast gets a `429` with a `Retry-After` header instead.
 Termination comes in two flavours. An **unknown** session (revoked, or cleaned up at logout) is
 answered with a terminating `4xx` (`401`): the browser ends the session and stops refreshing, and
 the existence of the session id is not confirmed. An **expired** session (its durable
@@ -215,6 +217,10 @@ in [Additive mode](additive-mode.md#access-control-for-the-endpoints).
 
 Proofs are JWS signed with `ES256` or `RS256` by default. The accepted set is configurable and is
 resolved from algorithms registered as services; see [Extending the bundle](extending.md#algorithms).
+
+The device key must fit the algorithm of the proof: an `ES256`, `ES384` or `ES512` proof is only
+accepted with a key on its own curve (`P-256`, `P-384`, `P-521`), and an RSA key must be at least
+2048 bits long with an odd public exponent greater than 1.
 
 ### Unbound sessions: the `none` algorithm
 

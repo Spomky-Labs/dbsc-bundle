@@ -36,6 +36,18 @@ final class InMemorySessionBindingRepository implements SessionBindingRepository
         return null;
     }
 
+    public function rotateCookieToken(string $sessionIdentifier, string $cookieToken): bool
+    {
+        $binding = $this->bindings[$sessionIdentifier] ?? null;
+        if ($binding === null) {
+            return false;
+        }
+
+        $this->bindings[$sessionIdentifier] = $binding->withCookieToken($cookieToken);
+
+        return true;
+    }
+
     public function deleteBySessionIdentifier(string $sessionIdentifier): void
     {
         unset($this->bindings[$sessionIdentifier]);

@@ -53,4 +53,25 @@ final class InMemorySessionBindingRepositoryTest extends TestCase
         static::assertNull($repository->findBySessionIdentifier('alice-2'));
         static::assertInstanceOf(SessionBinding::class, $repository->findBySessionIdentifier('bob-1'));
     }
+
+    #[Test]
+    public function itRotatesTheCookieTokenOfAnExistingBindingOnly(): void
+    {
+        // Given a repository holding one binding
+        $repository = new InMemorySessionBindingRepository();
+        $repository->save(new SessionBinding('sid', [
+            'kty' => 'EC',
+        ], 'alice', 1, 'old-digest'));
+
+        // When
+        $rotated = $repository->rotateCookieToken('sid', 'new-digest');
+        $created = $repository->rotateCookieToken('unknown', 'other-digest');
+
+        // Then the known binding is updated and no binding is created for the unknown session
+        static::assertTrue($rotated);
+        static::assertSame('new-digest', $repository->findBySessionIdentifier('sid')?->cookieToken);
+        static::assertSame('alice', $repository->findBySessionIdentifier('sid')?->userIdentifier);
+        static::assertFalse($created);
+        static::assertNull($repository->findBySessionIdentifier('unknown'));
+    }
 }

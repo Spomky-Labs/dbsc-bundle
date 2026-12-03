@@ -291,6 +291,61 @@ final class DeviceProofVerifierTest extends TestCase
     }
 
     #[Test]
+    public function itRejectsAnEmbeddedRsaKeyWithADegeneratePublicExponent(): void
+    {
+        // Given a registration proof embedding a 2048-bit RSA key whose public exponent is 1
+        $key = JWKFactory::createECKey('P-256');
+        $rsa = JWKFactory::createRSAKey(2048)->toPublic()->all();
+        $rsa['e'] = 'AQ';
+        $token = $this->sign($key, [
+            'jti' => 'x',
+        ], jwk: $rsa);
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('RSA public exponent must be odd and greater than 1');
+
+        // When
+        $this->verifier()
+            ->verifyRegistration($token);
+    }
+
+    #[Test]
+    public function itRejectsAnEs256ProofMadeWithAKeyOfAnotherCurve(): void
+    {
+        // Given a registration proof declaring ES256 but signed with a P-384 key
+        $key = JWKFactory::createECKey('P-384');
+        $token = $this->sign($key, [
+            'jti' => 'x',
+        ], jwk: $key->toPublic()->all());
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('The proof algorithm "ES256" cannot be verified with a "P-384" key.');
+
+        // When
+        $this->verifier()
+            ->verifyRegistration($token);
+    }
+
+    #[Test]
+    public function itRejectsAnEs256RefreshProofForABindingOfAnotherCurve(): void
+    {
+        // Given a refresh proof declaring ES256 for a binding that holds a P-384 key
+        $key = JWKFactory::createECKey('P-384');
+        $token = $this->sign($key, [
+            'jti' => 'x',
+        ]);
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+
+        // When
+        $this->verifier()
+            ->verifyRefresh($token, $key->toPublic()->all());
+    }
+
+    #[Test]
     public function itAcceptsAnUnsignedRegistrationProofWhenNoneIsAllowed(): void
     {
         // Given a firewall that lists "none" and a browser that could not bind a key

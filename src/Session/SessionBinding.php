@@ -75,8 +75,9 @@ final readonly class SessionBinding
     }
 
     /**
-     * Returns a copy of the binding with a rotated bound-cookie token. Called on every
-     * refresh so a captured cookie cannot be replayed once the next one is issued.
+     * Returns a copy of the binding with a rotated bound-cookie token. A repository uses it to
+     * apply {@see SessionBindingRepository::rotateCookieToken()} to a binding it holds; it must
+     * not be used to save back a binding read earlier, which could restore a revoked one.
      */
     public function withCookieToken(string $cookieToken): self
     {

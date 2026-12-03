@@ -38,6 +38,11 @@ security:
                 algorithms: ['ES256', 'RS256']
                 # Refuse a proof without an "aud" claim (a present claim is always checked).
                 require_audience: false
+                # Origin of the application (e.g. https://app.example.com), used to check "aud" and
+                # announced in the session configuration. null takes it from the request host.
+                origin: null
+                # Service id of a rate limiter factory capping the refresh challenges of a session.
+                challenge_limiter: null
                 # Lifetime of a single-use challenge, in seconds.
                 challenge_ttl: 300
                 # Attach the next refresh challenge to successful registration/refresh responses,
@@ -120,6 +125,54 @@ again. `null` (default) never expires; any other value must be at least `1`.
 Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
 often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
 itself lasts.
+
+### `origin`
+
+The origin of your application: scheme, host and optional port, without a path
+(`https://app.example.com`). The bundle uses it to build the URL a proof's `aud` claim must match,
+and announces it in the session configuration.
+
+With `null` (default) the origin is taken from the host of the incoming request. That is only safe
+when the application answers to a fixed set of hosts. Otherwise a proof the browser signed for
+another site that shares the device key (a federated relying party, for instance) can be replayed
+against your refresh endpoint under that site's `Host` header, and its `aud` claim then matches.
+Set `origin`, or restrict the accepted hosts with Symfony's
+[trusted hosts](https://symfony.com/doc/current/reference/configuration/framework.html#trusted-hosts);
+a session provider should do both and enable `require_audience`.
+
+```yaml
+origin: 'https://app.example.com'
+```
+
+An application served on several hosts by the same firewall must leave `origin` to `null` and rely
+on trusted hosts.
+
+### `challenge_limiter`
+
+The refresh endpoint is public and stores one challenge for every request that names a live session
+without a valid proof. `challenge_limiter` takes the service id of a
+`Symfony\Component\RateLimiter\RateLimiterFactoryInterface` (install `symfony/rate-limiter`) and
+caps how many challenges one session may request; beyond it the endpoint answers `429` with a
+`Retry-After` header and stores nothing. Challenges attached to a successful response by
+`preprovision_challenge` are not counted.
+
+```yaml
+# config/packages/rate_limiter.yaml
+framework:
+    rate_limiter:
+        dbsc_challenge:
+            policy: sliding_window
+            limit: 30
+            interval: '1 minute'
+```
+
+```yaml
+challenge_limiter: limiter.dbsc_challenge
+```
+
+Keep the limit well above normal use: when the bound cookie expires, the browser may start several
+refreshes at once (see [`scope_exclude_paths`](#scope_exclude_paths)). With `null` (default) there
+is no limit, so rate-limit the endpoint by other means.
 
 ### `scope_exclude_paths`
 

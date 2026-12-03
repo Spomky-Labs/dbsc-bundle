@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Tests\Unit\Protocol;
 
+use Closure;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
+use SpomkyLabs\DbscBundle\Exception\TooManyChallengesException;
 use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
@@ -20,6 +22,9 @@ use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\InMemorySessionBindingRepository;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 
 /**
  * @internal
@@ -112,17 +117,68 @@ final class RefreshHandlerTest extends TestCase
         static::assertNull($repository->findBySessionIdentifier('sid'));
     }
 
+    #[Test]
+    public function itDoesNotRestoreABindingDeletedWhileTheRefreshWasInFlight(): void
+    {
+        // Given a live binding that is revoked while its refresh proof is being verified
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 60), self::NOW - 60);
+        $handler = $this->createHandler(
+            $repository,
+            onVerify: static fn () => $repository->deleteByUserIdentifier('alice'),
+        );
+
+        // When
+        try {
+            $handler->refresh('sid', 'proof', 'https://example.com');
+            static::fail('The revoked session was refreshed.');
+        } catch (UnknownSessionException) {
+        }
+
+        // Then the binding stays deleted
+        static::assertNull($repository->findBySessionIdentifier('sid'));
+    }
+
+    #[Test]
+    public function itRefusesChallengesBeyondTheLimiterOfTheSession(): void
+    {
+        // Given a live binding and a limiter allowing two challenges per session
+        $repository = $this->repositoryWith(BoundCookieToken::create('old', self::NOW - 60), self::NOW - 60);
+        $limiter = new RateLimiterFactory([
+            'id' => 'dbsc_challenge',
+            'policy' => 'fixed_window',
+            'limit' => 2,
+            'interval' => '1 minute',
+        ], new InMemoryStorage());
+        $handler = $this->createHandler($repository, challengeLimiter: $limiter);
+        $handler->challenge('sid');
+        $handler->challenge('sid');
+
+        // Then
+        $this->expectException(TooManyChallengesException::class);
+
+        // When a third one is requested
+        $handler->challenge('sid');
+    }
+
     private function createHandler(
         InMemorySessionBindingRepository $repository,
         ?int $sessionLifetime = null,
+        ?Closure $onVerify = null,
+        ?RateLimiterFactoryInterface $challengeLimiter = null,
     ): RefreshHandler {
         $verifier = static::createStub(DeviceProofVerifierInterface::class);
         $verifier->method('verifyRefresh')
-            ->willReturn(new DeviceProof([
-                'kty' => 'EC',
-            ], [
-                'jti' => 'challenge',
-            ]));
+            ->willReturnCallback(static function () use ($onVerify): DeviceProof {
+                if ($onVerify !== null) {
+                    $onVerify();
+                }
+
+                return new DeviceProof([
+                    'kty' => 'EC',
+                ], [
+                    'jti' => 'challenge',
+                ]);
+            });
         $challengeManager = static::createStub(ChallengeManagerInterface::class);
         $challengeManager->method('consumeForRefresh')
             ->willReturn(new Challenge('challenge', self::NOW + 300, 'sid'));
@@ -140,6 +196,7 @@ final class RefreshHandlerTest extends TestCase
             $tokens,
             new FixedClock(new DateTimeImmutable('@' . self::NOW)),
             $sessionLifetime,
+            $challengeLimiter,
         );
     }
 

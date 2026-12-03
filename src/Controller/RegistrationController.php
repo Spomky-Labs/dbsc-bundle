@@ -36,6 +36,10 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * cookie), which could otherwise be used to bind a second key and outlive the first. The handler
  * further requires the challenge issued at that user's login.
  *
+ * The origin the proof audience is checked against, and the one announced in the session
+ * configuration, is the configured `origin` of the firewall. Without it, it is taken from the
+ * request host, which is only safe when the application restricts the hosts it answers to.
+ *
  * When the request belongs to an HTTP session, the identifier of the new binding is remembered in
  * it so logout can delete the binding even if the bound cookie is not sent.
  */
@@ -48,6 +52,7 @@ final readonly class RegistrationController
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
         private ChallengePreprovisionerInterface $preprovisioner = new NullChallengePreprovisioner(),
+        private ?string $origin = null,
     ) {
     }
 
@@ -62,12 +67,14 @@ final readonly class RegistrationController
             ], Response::HTTP_UNAUTHORIZED);
         }
 
+        $origin = $this->origin ?? $request->getSchemeAndHttpHost();
+
         try {
             $issued = $this->handler->register(
                 (string) $request->headers->get(SecureSessionHeaders::RESPONSE, ''),
                 $token->getUserIdentifier(),
-                $request->getSchemeAndHttpHost(),
-                $request->getSchemeAndHttpHost() . $request->getPathInfo(),
+                $origin,
+                $origin . $request->getPathInfo(),
             );
         } catch (DbscException $e) {
             $this->logger->warning('DBSC registration rejected.', [

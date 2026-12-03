@@ -25,6 +25,20 @@ interface SessionBindingRepository
      */
     public function findByCookieToken(string $cookieToken): ?SessionBinding;
 
+    /**
+     * Replaces the cookie token digest of the binding with the given session identifier, and
+     * returns whether a binding was updated. Called on every refresh.
+     *
+     * The operation MUST only update an existing binding and MUST NOT create one: a refresh that
+     * races a logout or {@see deleteByUserIdentifier()} would otherwise bring a revoked binding
+     * back. Implement it as a single conditional write of the underlying store
+     * (`UPDATE … WHERE session_identifier = ?`, checking the affected rows), never as a
+     * {@see save()} of a binding read earlier.
+     *
+     * @param string $cookieToken the digest returned by {@see BoundCookieToken::hash()}
+     */
+    public function rotateCookieToken(string $sessionIdentifier, string $cookieToken): bool;
+
     public function deleteBySessionIdentifier(string $sessionIdentifier): void;
 
     /**

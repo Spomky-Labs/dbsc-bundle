@@ -111,7 +111,7 @@
                             <tr><th>Path</th><td><code>{{ endpoint.path }}</code></td></tr>
                             {% if endpoint.type == 'refresh' %}
                                 <tr><th>Phase</th><td>{{ endpoint.phase == 'challenge_request' ? 'challenge request (no proof)' : 'proof submission' }}</td></tr>
-                                <tr><th>Session id (Sec-Secure-Session-Id)</th><td>{{ endpoint.session_id ? ('<code>' ~ endpoint.session_id ~ '</code>')|raw : '(none)' }}</td></tr>
+                                <tr><th>Session id (Sec-Secure-Session-Id)</th><td>{% if endpoint.session_id %}<code>{{ endpoint.session_id }}</code>{% else %}(none){% endif %}</td></tr>
                             {% endif %}
                             <tr>
                                 <th>Challenge issued</th>
@@ -173,12 +173,12 @@
                     <tbody>
                         <tr>
                             <th>Registration header</th>
-                            <td>{{ collector.registrationHeader ? ('<code>' ~ collector.registrationHeader ~ '</code>')|raw : '(none)' }}</td>
+                            <td>{% if collector.registrationHeader %}<code>{{ collector.registrationHeader }}</code>{% else %}(none){% endif %}</td>
                         </tr>
                         {% if collector.registration %}
                             <tr><th>Offered algorithms</th><td>{{ collector.registration.algorithms|join(', ') ?: '(none)' }}</td></tr>
                             <tr><th>Challenge</th><td>{{ collector.registration.challenge ?? '(none)' }}</td></tr>
-                            <tr><th>Registration path</th><td>{{ collector.registration.path ? ('<code>' ~ collector.registration.path ~ '</code>')|raw : '(none)' }}</td></tr>
+                            <tr><th>Registration path</th><td>{% if collector.registration.path %}<code>{{ collector.registration.path }}</code>{% else %}(none){% endif %}</td></tr>
                             <tr><th>Authorization</th><td>{{ collector.registration.authorization ?? '(none)' }}</td></tr>
                             <tr>
                                 <th>Session provider (key sharing)</th>
@@ -193,7 +193,7 @@
                         {% endif %}
                         <tr>
                             <th>Skipped header (Secure-Session-Skipped)</th>
-                            <td>{{ collector.skipped ? ('<code>' ~ collector.skipped ~ '</code>')|raw : '(none)' }}</td>
+                            <td>{% if collector.skipped %}<code>{{ collector.skipped }}</code>{% else %}(none){% endif %}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -220,7 +220,7 @@
                             </tr>
                             <tr>
                                 <th>Registration trigger</th>
-                                <td>{{ firewall.always ? 'always (every login)' : ('opt-in via checkbox <code>' ~ firewall.checkbox ~ '</code>')|raw }}</td>
+                                <td>{% if firewall.always %}always (every login){% else %}opt-in via checkbox <code>{{ firewall.checkbox }}</code>{% endif %}</td>
                             </tr>
                             <tr><th>Registration endpoint</th><td><code>{{ firewall.register_path }}</code></td></tr>
                             <tr><th>Refresh endpoint</th><td><code>{{ firewall.refresh_path }}</code></td></tr>

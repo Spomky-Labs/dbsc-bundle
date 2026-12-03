@@ -49,9 +49,11 @@
         "web-token/jwt-library": "^4.2"
     },
     "require-dev": {
-        "symfony/framework-bundle": "^7.4|^8.0"
+        "symfony/framework-bundle": "^7.4|^8.0",
+        "symfony/rate-limiter": "^7.4|^8.0"
     },
     "suggest": {
+        "symfony/rate-limiter": "To cap the refresh challenges a session may request (challenge_limiter option).",
         "symfony/web-profiler-bundle": "To show the DBSC panel in the web profiler."
     },
     "config": {

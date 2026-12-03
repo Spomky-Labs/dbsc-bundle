@@ -25,11 +25,20 @@ interface SessionBindingRepository
 
     public function findByCookieToken(string $cookieToken): ?SessionBinding;
 
+    public function rotateCookieToken(string $sessionIdentifier, string $cookieToken): bool;
+
     public function deleteBySessionIdentifier(string $sessionIdentifier): void;
 
     public function deleteByUserIdentifier(string $userIdentifier): void;
 }
 ```
+
+`rotateCookieToken` is called on every refresh with the digest of the new cookie token. It **must
+only update an existing binding** and return whether one was updated; it must never create one. A
+refresh can race a logout or a `deleteByUserIdentifier`: if the rotation wrote the whole binding
+back, the binding that was just revoked would come back. Use a single conditional write, such as
+`UPDATE dbsc_binding SET cookie_token = ? WHERE session_identifier = ?`, and return whether a row
+was affected. Do not implement it by loading the binding and calling `save`.
 
 `findByCookieToken` is on the hot path in the device-bound credential mode (it runs on every
 authenticated request), so index the cookie-token column.
@@ -58,9 +67,11 @@ security:
 
 A Doctrine implementation typically maps a small entity (session identifier as primary key, the
 JWK as JSON, the user identifier, the cookie token digest, timestamps) and delegates the lookups and
-deletions to the entity manager. Rotating the cookie token on refresh is a single update.
+deletions to the entity manager. Rotating the cookie token on refresh is a single DQL or SQL
+`UPDATE`, not a `persist` of the entity.
 
-> **Upgrading from 0.3.** Bindings written by 0.3 hold the cookie value itself. They keep working
+> **Upgrading from 0.3.** The repository interface gained `rotateCookieToken`; add it to your
+> implementation as described above. Bindings written by 0.3 hold the cookie value itself. They keep working
 > without a migration: such a cookie is no longer recognised, the browser refreshes at its next
 > expiry (the refresh only relies on the session identifier and the device key) and the binding then
 > records a digest. To avoid that gap, replace the stored values by their digest when deploying, for

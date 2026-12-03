@@ -12,6 +12,7 @@ use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\Controller\RefreshController;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
+use SpomkyLabs\DbscBundle\Exception\TooManyChallengesException;
 use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
 use SpomkyLabs\DbscBundle\Http\BoundCookieFactory;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
@@ -185,9 +186,51 @@ final class RefreshControllerTest extends TestCase
         static::assertFalse($response->headers->has(SecureSessionHeaders::CHALLENGE));
     }
 
+    #[Test]
+    public function itAnswersA429WhenTheSessionAsksForTooManyChallenges(): void
+    {
+        // Given a handler whose challenge limiter is exhausted for thirty more seconds
+        $now = (new DateTimeImmutable('2026-01-01T00:00:00+00:00'))->getTimestamp();
+        $handler = static::createStub(RefreshHandlerInterface::class);
+        $handler->method('challenge')
+            ->willThrowException(TooManyChallengesException::retryAfter($now + 30));
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When
+        $response = $this->controller($handler)
+            ->__invoke($request);
+
+        // Then no challenge is issued and the browser is told when to come back
+        static::assertSame(Response::HTTP_TOO_MANY_REQUESTS, $response->getStatusCode());
+        static::assertSame('30', $response->headers->get('Retry-After'));
+        static::assertFalse($response->headers->has(SecureSessionHeaders::CHALLENGE));
+    }
+
+    #[Test]
+    public function itChecksTheProofAgainstTheConfiguredOriginRatherThanTheRequestHost(): void
+    {
+        // Given a firewall with a configured origin and a request sent under another Host
+        $handler = $this->createMock(RefreshHandlerInterface::class);
+        $handler->expects(static::once())
+            ->method('refresh')
+            ->with('session-1', 'a-proof', 'https://app.example.com', 'https://app.example.com/dbsc/refresh')
+            ->willReturn(new IssuedSession('session-1', 'new-token', []));
+        $request = $this->proofRequest('session-1');
+        $request->headers->set('Host', 'evil.example');
+
+        // When
+        $response = $this->controller($handler, origin: 'https://app.example.com')
+            ->__invoke($request);
+
+        // Then
+        static::assertSame(Response::HTTP_OK, $response->getStatusCode());
+    }
+
     private function controller(
         RefreshHandlerInterface $handler,
         ChallengePreprovisionerInterface $preprovisioner = new NullChallengePreprovisioner(),
+        ?string $origin = null,
     ): RefreshController {
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $cookie = [
@@ -206,6 +249,7 @@ final class RefreshControllerTest extends TestCase
             $clock,
             new SessionConfigFactory('/dbsc/refresh', $cookie),
             preprovisioner: $preprovisioner,
+            origin: $origin,
         );
     }
 

@@ -86,9 +86,30 @@ final class RegistrationControllerTest extends TestCase
         static::assertSame([], $response->headers->getCookies());
     }
 
+    #[Test]
+    public function itChecksTheProofAgainstTheConfiguredOriginRatherThanTheRequestHost(): void
+    {
+        // Given a firewall with a configured origin and a request sent under another Host
+        $handler = $this->createMock(RegistrationHandlerInterface::class);
+        $handler->expects(static::once())
+            ->method('register')
+            ->with(static::anything(), 'alice', 'https://app.example.com', 'https://app.example.com/dbsc/register')
+            ->willReturn(new IssuedSession('session-1', 'first-token', []));
+        $request = $this->proofRequest();
+        $request->headers->set('Host', 'evil.example');
+
+        // When
+        $response = $this->controller($handler, origin: 'https://app.example.com')
+            ->__invoke($request);
+
+        // Then
+        static::assertSame(Response::HTTP_OK, $response->getStatusCode());
+    }
+
     private function controller(
         RegistrationHandlerInterface $handler,
         ChallengePreprovisionerInterface $preprovisioner = new NullChallengePreprovisioner(),
+        ?string $origin = null,
     ): RegistrationController {
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $cookie = [
@@ -110,6 +131,7 @@ final class RegistrationControllerTest extends TestCase
             $tokenStorage,
             $clock,
             preprovisioner: $preprovisioner,
+            origin: $origin,
         );
     }
 

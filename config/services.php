@@ -140,6 +140,7 @@ return static function (ContainerConfigurator $container): void {
             service(TokenGeneratorInterface::class),
             service('clock'),
             abstract_arg('session lifetime, set by the security factory'),
+            null,
         ]);
 
     $services->set('dbsc.challenge_preprovisioner', ChallengePreprovisioner::class)
@@ -163,6 +164,7 @@ return static function (ContainerConfigurator $container): void {
             service('logger')
 ->nullOnInvalid(),
             abstract_arg('challenge preprovisioner, set by the security factory'),
+            null,
         ]);
 
     $services->set('dbsc.refresh_controller', RefreshController::class)
@@ -175,6 +177,7 @@ return static function (ContainerConfigurator $container): void {
             service('logger')
 ->nullOnInvalid(),
             abstract_arg('challenge preprovisioner, set by the security factory'),
+            null,
         ]);
 
     $services->set('dbsc.security.conditions_listener', DeviceBoundSessionConditionsListener::class)

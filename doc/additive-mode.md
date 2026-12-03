@@ -88,9 +88,14 @@ holds the login session, so the endpoint can see who is logged in. Keep the acce
 a second layer.
 
 Both endpoints are public URLs that do cryptographic work and write to your stores. Put them behind
-your usual rate limiting, and configure Symfony's
-[trusted hosts](https://symfony.com/doc/current/reference/configuration/framework.html#trusted-hosts):
-the origin announced in the session configuration is taken from the request host.
+your usual rate limiting; the [`challenge_limiter`](configuration.md#challenge_limiter) option caps
+the refresh challenges of a single session.
+
+Unless you set the [`origin`](configuration.md#origin) option, the origin a proof's `aud` claim is
+checked against, and the one announced in the session configuration, is taken from the request
+host. Set `origin`, or configure Symfony's
+[trusted hosts](https://symfony.com/doc/current/reference/configuration/framework.html#trusted-hosts),
+so that a proof signed for another site cannot be replayed under that site's `Host` header.
 
 ## Next step
 

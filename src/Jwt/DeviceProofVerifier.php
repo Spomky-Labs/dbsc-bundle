@@ -16,6 +16,7 @@ use Jose\Component\Signature\Serializer\CompactSerializer;
 use const JSON_THROW_ON_ERROR;
 use JsonException;
 use function ltrim;
+use function ord;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use function sprintf;
@@ -35,7 +36,8 @@ use Throwable;
  *
  * The key embedded in a registration proof is reduced to the public members of a supported key
  * type before it is used or stored, so the binding never keeps private parameters or arbitrary
- * client-supplied data, and an RSA key below the minimum size is refused.
+ * client-supplied data, and an RSA key below the minimum size or with a degenerate public exponent
+ * is refused.
  */
 final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
 {
@@ -51,6 +53,16 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
         'EC' => ['kty', 'crv', 'x', 'y'],
         'RSA' => ['kty', 'n', 'e'],
         'OKP' => ['kty', 'crv', 'x'],
+    ];
+
+    /**
+     * The curve each ECDSA algorithm is defined for (RFC 7518 § 3.4). The JWS library accepts any
+     * curve it knows for any of them, so the pairing is enforced here.
+     */
+    private const CURVES = [
+        'ES256' => 'P-256',
+        'ES384' => 'P-384',
+        'ES512' => 'P-521',
     ];
 
     /**
@@ -117,7 +129,8 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
     /**
      * Rejects a proof whose algorithm cannot be used with the key it is verified against: the JWS
      * verifier does not check key types itself, and the `none` algorithm accepts any key, so
-     * without this an unsigned proof would validate against a device-bound session.
+     * without this an unsigned proof would validate against a device-bound session. An ECDSA
+     * algorithm is further tied to its own curve.
      *
      * @param array<string, mixed> $key
      */
@@ -135,6 +148,13 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
             ->allowedKeyTypes();
         if (! in_array($kty, $allowedKeyTypes, true)) {
             throw InvalidProofException::keyAlgorithmMismatch($alg, $kty);
+        }
+
+        $curve = self::CURVES[$alg] ?? null;
+        if ($curve !== null && ($key['crv'] ?? null) !== $curve) {
+            $actual = $key['crv'] ?? null;
+
+            throw InvalidProofException::keyAlgorithmMismatch($alg, is_string($actual) ? $actual : $kty);
         }
     }
 
@@ -276,6 +296,12 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
             $modulus = base64_decode(strtr($normalized['n'] ?? '', '-_', '+/'), true);
             if ($modulus === false || strlen(ltrim($modulus, "\0")) < self::MIN_RSA_MODULUS_BYTES) {
                 throw InvalidProofException::unsupportedKey('RSA modulus shorter than 2048 bits');
+            }
+
+            $exponent = base64_decode(strtr($normalized['e'] ?? '', '-_', '+/'), true);
+            $exponent = $exponent === false ? '' : ltrim($exponent, "\0");
+            if ($exponent === '' || $exponent === "\x01" || (ord($exponent[strlen($exponent) - 1]) & 1) === 0) {
+                throw InvalidProofException::unsupportedKey('RSA public exponent must be odd and greater than 1');
             }
         }
 

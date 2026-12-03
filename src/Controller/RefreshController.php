@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use SpomkyLabs\DbscBundle\Exception\DbscException;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
+use SpomkyLabs\DbscBundle\Exception\TooManyChallengesException;
 use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
 use SpomkyLabs\DbscBundle\Http\BoundCookieFactoryInterface;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
@@ -32,7 +33,12 @@ use Symfony\Component\HttpFoundation\Response;
  * The proof is read from the `Secure-Session-Response` header only, as the specification defines
  * no request body. A challenge is only issued by the handler for a session that has a live
  * binding: an unknown session identifier is terminated straight away, so the endpoint cannot be
- * used to fill the challenge store.
+ * used to fill the challenge store. When the firewall configures a challenge limiter, a session
+ * that asks for challenges too fast is answered with a `429` and a `Retry-After` header.
+ *
+ * The origin the proof audience is checked against, and the one announced in the session
+ * configuration, is the configured `origin` of the firewall. Without it, it is taken from the
+ * request host, which is only safe when the application restricts the hosts it answers to.
  */
 final readonly class RefreshController
 {
@@ -43,6 +49,7 @@ final readonly class RefreshController
         private SessionConfigFactoryInterface $configFactory,
         private LoggerInterface $logger = new NullLogger(),
         private ChallengePreprovisionerInterface $preprovisioner = new NullChallengePreprovisioner(),
+        private ?string $origin = null,
     ) {
     }
 
@@ -60,12 +67,14 @@ final readonly class RefreshController
             return $this->challenge($sessionIdentifier);
         }
 
+        $origin = $this->origin ?? $request->getSchemeAndHttpHost();
+
         try {
             $issued = $this->handler->refresh(
                 $sessionIdentifier,
                 $proof,
-                $request->getSchemeAndHttpHost(),
-                $request->getSchemeAndHttpHost() . $request->getPathInfo(),
+                $origin,
+                $origin . $request->getPathInfo(),
             );
         } catch (SessionExpiredException $e) {
             return $this->expired($e);
@@ -121,7 +130,7 @@ final readonly class RefreshController
 
     /**
      * Asks the device to sign a fresh challenge (`403`), or ends the session when it has no live
-     * binding to issue a challenge for.
+     * binding to issue a challenge for. A session over its challenge limit gets a `429`.
      */
     private function challenge(string $sessionIdentifier): Response
     {
@@ -131,6 +140,16 @@ final readonly class RefreshController
             return $this->expired($e);
         } catch (UnknownSessionException $e) {
             return $this->unknown($e);
+        } catch (TooManyChallengesException $e) {
+            $this->logger->warning('DBSC challenge refused: too many requests for the session.', [
+                'exception' => $e,
+            ]);
+
+            return new JsonResponse([
+                'error' => 'too_many_requests',
+            ], Response::HTTP_TOO_MANY_REQUESTS, [
+                'Retry-After' => (string) max(1, $e->retryAfter - $this->clock->now()->getTimestamp()),
+            ]);
         }
 
         $response = new JsonResponse(null, Response::HTTP_FORBIDDEN);

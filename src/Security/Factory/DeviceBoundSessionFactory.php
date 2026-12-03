@@ -7,6 +7,7 @@ namespace SpomkyLabs\DbscBundle\Security\Factory;
 use function implode;
 use function in_array;
 use function is_string;
+use function preg_match;
 use function sprintf;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\AuthenticatorFactoryInterface;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
@@ -96,6 +97,27 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
                 'Refuse a proof that carries no "aud" claim. False tolerates it (a present claim is always checked against the endpoint URL). Enable it once the browsers you support all send the claim, and whenever several firewalls share a challenge store or a binding repository.'
             )
             ->defaultFalse()
+            ->end()
+            ->scalarNode('origin')
+            ->info(
+                'Origin of the application (scheme, host and optional port, e.g. https://app.example.com), used to check the "aud" claim of a proof and announced in the session configuration. Null takes it from the request host: then restrict the hosts the application answers to (framework.trusted_hosts), or a proof made for another site can be replayed here under that site\'s Host header.'
+            )
+            ->defaultNull()
+            ->validate()
+            ->ifTrue(
+                static fn (mixed $value): bool => ! is_string($value) || preg_match(
+                    '#^https?://[^/?\#@\s]+$#',
+                    $value
+                ) !== 1
+            )
+            ->thenInvalid('The origin must be a scheme and a host with an optional port, without a path: %s given.')
+            ->end()
+            ->end()
+            ->scalarNode('challenge_limiter')
+            ->info(
+                'Service id of a Symfony\\Component\\RateLimiter\\RateLimiterFactoryInterface (e.g. limiter.dbsc_challenge) capping the refresh challenges one session may request. Null sets no limit: rate-limit the refresh endpoint by other means.'
+            )
+            ->defaultNull()
             ->end()
             ->scalarNode('binding_repository')
             ->info('Service id of a persistent SessionBindingRepository. Null keeps a per-firewall in-memory store.')
@@ -231,6 +253,10 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
         $bindingRepository = $config['binding_repository'];
         /** @var string|null $challengeStore */
         $challengeStore = $config['challenge_store'];
+        /** @var string|null $origin */
+        $origin = $config['origin'];
+        /** @var string|null $challengeLimiter */
+        $challengeLimiter = $config['challenge_limiter'];
 
         $registerPath = $config['register'] ?? '/dbsc/' . $firewallName . '/register';
         $refreshPath = $config['refresh'] ?? '/dbsc/' . $firewallName . '/refresh';
@@ -290,7 +316,8 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->replaceArgument(1, new Reference($challengeManagerId))
             ->replaceArgument(2, new Reference($repositoryId))
             ->replaceArgument(3, new Reference($sessionConfigId))
-            ->replaceArgument(6, $sessionLifetime);
+            ->replaceArgument(6, $sessionLifetime)
+            ->replaceArgument(7, $challengeLimiter !== null ? new Reference($challengeLimiter) : null);
 
         $preprovisionerId = 'dbsc.challenge_preprovisioner.' . $firewallName;
         if ($preprovisionChallenge) {
@@ -307,6 +334,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->replaceArgument(0, new Reference($registrationHandlerId))
             ->replaceArgument(1, new Reference($cookieFactoryId))
             ->replaceArgument(5, new Reference($preprovisionerId))
+            ->replaceArgument(6, $origin)
             ->addTag('controller.service_arguments');
 
         $refreshControllerId = 'dbsc.refresh_controller.' . $firewallName;
@@ -315,6 +343,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->replaceArgument(1, new Reference($cookieFactoryId))
             ->replaceArgument(3, new Reference($sessionConfigId))
             ->replaceArgument(5, new Reference($preprovisionerId))
+            ->replaceArgument(6, $origin)
             ->addTag('controller.service_arguments');
 
         $dispatcher = 'security.event_dispatcher.' . $firewallName;
@@ -366,6 +395,8 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             'cookie' => $cookie,
             'algorithms' => $algorithms,
             'require_audience' => $config['require_audience'] === true,
+            'origin' => $origin,
+            'challenge_limiter_service' => $challengeLimiter,
             'challenge_ttl' => $challengeTtl,
             'preprovision_challenge' => $preprovisionChallenge,
             'session_lifetime' => $sessionLifetime,
