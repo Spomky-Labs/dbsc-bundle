@@ -29,7 +29,7 @@ final readonly class ChallengePreprovisioner implements ChallengePreprovisionerI
 
     public function preprovision(Response $response, string $sessionIdentifier): void
     {
-        $challenge = $this->challengeManager->issue($sessionIdentifier, null, $this->cookieLifetime + $this->grace);
+        $challenge = $this->challengeManager->issue($sessionIdentifier, ttl: $this->cookieLifetime + $this->grace);
 
         $response->headers->set(
             SecureSessionHeaders::CHALLENGE,
