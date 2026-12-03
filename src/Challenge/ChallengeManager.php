@@ -40,9 +40,13 @@ final readonly class ChallengeManager implements ChallengeManagerInterface
     }
 
     /**
-     * Validates that the presented challenge value was issued, not expired and (when given)
-     * bound to the expected session. Consumes it on success so it cannot be replayed and returns
-     * it so the caller can inspect what was bound to it.
+     * Validates that the presented challenge value was issued, not expired and bound to the
+     * expected subject. Consumes it on success so it cannot be replayed and returns it so the
+     * caller can inspect what was bound to it.
+     *
+     * The match is strict: a challenge issued without a subject, or consumed without an expected
+     * one, is rejected. Otherwise a challenge obtained in one context (the refresh of any session,
+     * the login of any user) could be spent in another.
      */
     public function consume(string $value, ?string $expectedSessionIdentifier = null): Challenge
     {
@@ -55,9 +59,9 @@ final readonly class ChallengeManager implements ChallengeManagerInterface
             throw InvalidChallengeException::unknownOrExpired();
         }
 
-        if ($expectedSessionIdentifier !== null
-            && $challenge->sessionIdentifier !== null
-            && ! hash_equals($challenge->sessionIdentifier, $expectedSessionIdentifier)
+        if ($expectedSessionIdentifier === null
+            || $challenge->sessionIdentifier === null
+            || ! hash_equals($challenge->sessionIdentifier, $expectedSessionIdentifier)
         ) {
             throw InvalidChallengeException::sessionMismatch();
         }

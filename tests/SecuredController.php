@@ -21,6 +21,7 @@ final readonly class SecuredController
     #[Route('/test-login', name: 'test_login')]
     #[Route('/secured/fully', name: 'secured_fully')]
     #[Route('/secured', name: 'secured')]
+    #[Route('/stateful', name: 'stateful')]
     public function __invoke(): Response
     {
         return new Response('hello ' . ($this->security->getUser()?->getUserIdentifier() ?? 'anonymous'));

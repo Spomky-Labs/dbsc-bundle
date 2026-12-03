@@ -9,13 +9,15 @@ use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
 use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 
 /**
  * Handles the refresh step: verifies the signed proof against the stored device key, consumes
  * the challenge and mints a fresh bound cookie. The bound cookie lifetime governs how often this
  * runs; the optional session lifetime governs how long the credential itself stays valid (the
- * durable, remember-me-like part), independently of the short cookie.
+ * durable, remember-me-like part), independently of the short cookie. A binding past its session
+ * lifetime is deleted, so its last cookie token cannot outlive it in the store.
  */
 final readonly class RefreshHandler implements RefreshHandlerInterface
 {
@@ -41,18 +43,18 @@ final readonly class RefreshHandler implements RefreshHandlerInterface
             throw UnknownSessionException::forIdentifier($sessionIdentifier);
         }
 
-        if ($this->sessionLifetime !== null
-            && $binding->createdAt !== null
-            && $this->clock->now()
-                ->getTimestamp() >= $binding->createdAt + $this->sessionLifetime
-        ) {
+        $now = $this->clock->now()
+            ->getTimestamp();
+        if ($binding->isExpired($this->sessionLifetime, $now)) {
+            $this->bindings->deleteBySessionIdentifier($sessionIdentifier);
+
             throw SessionExpiredException::forIdentifier($sessionIdentifier);
         }
 
         $proof = $this->verifier->verifyRefresh($proofToken, $binding->publicKeyJwk, $expectedAudience);
         $this->challengeManager->consume($proof->challenge(), $sessionIdentifier);
 
-        $cookieToken = $this->tokens->generate();
+        $cookieToken = BoundCookieToken::create($this->tokens->generate(), $now);
         $this->bindings->save($binding->withCookieToken($cookieToken));
 
         return new IssuedSession(

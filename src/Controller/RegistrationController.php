@@ -13,9 +13,11 @@ use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use SpomkyLabs\DbscBundle\Protocol\ChallengePreprovisionerInterface;
 use SpomkyLabs\DbscBundle\Protocol\NullChallengePreprovisioner;
 use SpomkyLabs\DbscBundle\Protocol\RegistrationHandlerInterface;
+use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
@@ -26,6 +28,15 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * A successful registration is handed to the {@see ChallengePreprovisionerInterface}, which may
  * attach the first refresh challenge to the response so the browser skips the unsigned first
  * request of its first refresh.
+ *
+ * Registration turns the current authentication into a durable, device-bound credential, so it is
+ * only granted to the interactive login that was just performed: an unauthenticated request is
+ * refused, and so is one authenticated by a remembered credential (remember-me, or a device-bound
+ * cookie), which could otherwise be used to bind a second key and outlive the first. The handler
+ * further requires the challenge issued at that user's login.
+ *
+ * When the request belongs to an HTTP session, the identifier of the new binding is remembered in
+ * it so logout can delete the binding even if the bound cookie is not sent.
  */
 final readonly class RegistrationController
 {
@@ -41,12 +52,19 @@ final readonly class RegistrationController
 
     public function __invoke(Request $request): Response
     {
-        $userIdentifier = $this->tokenStorage->getToken()?->getUserIdentifier();
+        $token = $this->tokenStorage->getToken();
+        if ($token === null || $token instanceof RememberMeToken) {
+            $this->logger->warning('DBSC registration refused: no interactive authentication.');
+
+            return new JsonResponse([
+                'error' => 'authentication_required',
+            ], Response::HTTP_UNAUTHORIZED);
+        }
 
         try {
             $issued = $this->handler->register(
                 $this->extractProof($request),
-                $userIdentifier,
+                $token->getUserIdentifier(),
                 $request->getSchemeAndHttpHost(),
                 $request->getSchemeAndHttpHost() . $request->getPathInfo(),
             );
@@ -58,6 +76,11 @@ final readonly class RegistrationController
             return new JsonResponse([
                 'error' => 'registration_failed',
             ], Response::HTTP_BAD_REQUEST);
+        }
+
+        if ($request->hasPreviousSession()) {
+            $request->getSession()
+                ->set(SessionBinding::sessionAttribute($this->cookieFactory->name()), $issued->sessionIdentifier);
         }
 
         $response = new JsonResponse($issued->config);

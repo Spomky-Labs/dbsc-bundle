@@ -38,6 +38,11 @@ final class InvalidProofException extends DbscException
         return new self(sprintf('The proof algorithm "%s" cannot be verified with a "%s" key.', $algorithm, $keyType));
     }
 
+    public static function unsupportedKey(string $reason): self
+    {
+        return new self(sprintf('Unsupported device public key: %s.', $reason));
+    }
+
     public static function badSignature(): self
     {
         return new self('The proof signature could not be verified against the device key.');

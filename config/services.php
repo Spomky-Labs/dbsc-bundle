@@ -170,6 +170,7 @@ return static function (ContainerConfigurator $container): void {
             abstract_arg('bound cookie factory, set by the security factory'),
             service('clock'),
             abstract_arg('session config factory, set by the security factory'),
+            abstract_arg('binding repository, set by the security factory'),
             service('logger')
 ->nullOnInvalid(),
             abstract_arg('challenge preprovisioner, set by the security factory'),
@@ -203,7 +204,11 @@ return static function (ContainerConfigurator $container): void {
             abstract_arg('binding repository, set by the security factory'),
             abstract_arg('user provider, set by the security factory'),
             abstract_arg('cookie name, set by the security factory'),
-            service('security.token_storage'),
+            service('security.untracked_token_storage'),
+            service('clock'),
+            abstract_arg('cookie lifetime, set by the security factory'),
+            abstract_arg('cookie leeway, set by the security factory'),
+            abstract_arg('session lifetime, set by the security factory'),
         ]);
 
     // --- Cross-firewall infrastructure ------------------------------------------------------

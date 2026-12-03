@@ -62,6 +62,7 @@ security:
                 cookie:
                     name: 'dbsc_session'
                     lifetime: 600
+                    leeway: 30
                     path: '/'
                     domain: null
                     secure: true
@@ -109,8 +110,9 @@ success. A short lifetime is recommended.
 How long the **credential** (the binding) stays valid, in seconds, independently of the cookie.
 This is the durable, remember-me-like part: as long as the binding is valid, refreshes succeed and
 the user stays signed in even across cookie expiries and browser restarts. Once
-`createdAt + session_lifetime` is reached, the refresh endpoint terminates the session and the user
-must log in interactively again. `null` (default) never expires.
+`createdAt + session_lifetime` is reached, the bound cookie is refused on every request, the refresh
+endpoint terminates the session and deletes the binding, and the user must log in interactively
+again. `null` (default) never expires.
 
 Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
 often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
@@ -161,6 +163,12 @@ The attributes of the short-lived device-bound cookie. `lifetime` controls how o
 refreshes; a short value (a few minutes) is typical. Keep `secure: true`, `http_only: true` and an
 appropriate `same_site`.
 
+The server enforces `lifetime` itself, not only the browser: each cookie value carries the time it
+was issued, and it is refused once `lifetime + leeway` seconds have passed. A copied cookie
+therefore stops working on schedule even when the legitimate browser is idle or offline and never
+refreshes. `leeway` (default `30`) absorbs network latency and clock drift between nodes; keep it
+small.
+
 > **Cookie-prefix names are allowed.** The DBSC specification places no restriction on the bound
 > cookie name, so a `__Host-` or `__Secure-` prefix is fine (e.g. `__Host-dbsc_session`). A `__Host-`
 > name additionally requires `secure: true`, `path: /` and no `domain` — the bundle's defaults
@@ -172,6 +180,11 @@ appropriate `same_site`.
 Logout cleanup is automatic: a per-firewall `LogoutEvent` listener deletes the binding (so the
 cookie can no longer be refreshed) and clears the bound cookie, exactly as Symfony's remember-me
 clears its persistent token and cookie. No application wiring is required.
+
+The binding is found from the bound cookie, from the security token when the user was
+authenticated from that cookie, and from the HTTP session it was registered in, so it is deleted
+even when the browser no longer sends the (expired) bound cookie. Only the binding of the device
+that logs out is deleted.
 
 ## Multiple firewalls
 

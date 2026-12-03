@@ -81,6 +81,17 @@ authentication. `refresh` is called when the session may already have expired an
 through the device proof alone, so it must be publicly reachable. Place these rules before any
 broader rule that would otherwise cover the same paths.
 
+The registration endpoint also protects itself: it refuses a request that is not authenticated, or
+that is authenticated only by a remembered credential, and it only accepts the challenge issued at
+the login of the same user. The registration path must therefore be served by the firewall that
+holds the login session, so the endpoint can see who is logged in. Keep the access control rule as
+a second layer.
+
+Both endpoints are public URLs that do cryptographic work and write to your stores. Put them behind
+your usual rate limiting, and configure Symfony's
+[trusted hosts](https://symfony.com/doc/current/reference/configuration/framework.html#trusted-hosts):
+the origin announced in the session configuration is taken from the request host.
+
 ## Next step
 
 When you are confident, let DBSC take over the long-lived credential. See

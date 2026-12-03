@@ -17,6 +17,7 @@ use SpomkyLabs\DbscBundle\Protocol\ChallengePreprovisionerInterface;
 use SpomkyLabs\DbscBundle\Protocol\NullChallengePreprovisioner;
 use SpomkyLabs\DbscBundle\Protocol\RefreshHandlerInterface;
 use SpomkyLabs\DbscBundle\Protocol\SessionConfigFactoryInterface;
+use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,6 +30,10 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * A successful refresh is handed to the {@see ChallengePreprovisionerInterface}, which may attach
  * the next challenge to the response so the browser skips the unsigned first request next time.
+ *
+ * A challenge is only issued for a session that has a binding: an unknown session identifier is
+ * terminated straight away. The endpoint therefore cannot be used to mint challenges for an
+ * arbitrary subject, nor to fill the challenge store.
  */
 final readonly class RefreshController
 {
@@ -38,6 +43,7 @@ final readonly class RefreshController
         private BoundCookieFactoryInterface $cookieFactory,
         private ClockInterface $clock,
         private SessionConfigFactoryInterface $configFactory,
+        private SessionBindingRepository $bindings,
         private LoggerInterface $logger = new NullLogger(),
         private ChallengePreprovisionerInterface $preprovisioner = new NullChallengePreprovisioner(),
     ) {
@@ -120,6 +126,12 @@ final readonly class RefreshController
 
     private function challenge(string $sessionIdentifier): Response
     {
+        if ($this->bindings->findBySessionIdentifier($sessionIdentifier) === null) {
+            return new JsonResponse([
+                'error' => 'session_terminated',
+            ], Response::HTTP_UNAUTHORIZED);
+        }
+
         $challenge = $this->challengeManager->issue($sessionIdentifier);
 
         $response = new JsonResponse(null, Response::HTTP_FORBIDDEN);

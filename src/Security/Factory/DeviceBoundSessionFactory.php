@@ -146,8 +146,15 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->defaultValue('dbsc_session')
             ->end()
             ->integerNode('lifetime')
-            ->info('Lifetime of the bound cookie, in seconds.')
+            ->info('Lifetime of the bound cookie, in seconds. Enforced by the server, not only by the browser.')
             ->defaultValue(600)
+            ->end()
+            ->integerNode('leeway')
+            ->info(
+                'Grace period, in seconds, during which the server still accepts a bound cookie past its lifetime (network latency, clock drift between nodes).'
+            )
+            ->defaultValue(30)
+            ->min(0)
             ->end()
             ->scalarNode('path')
             ->defaultValue('/')
@@ -184,7 +191,7 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
     ): string|array {
         /** @var list<string> $algorithms */
         $algorithms = $config['algorithms'];
-        /** @var array{name: string, lifetime: int, path: string, domain: string|null, secure: bool, http_only: bool, same_site: string} $cookie */
+        /** @var array{name: string, lifetime: int, leeway: int, path: string, domain: string|null, secure: bool, http_only: bool, same_site: string} $cookie */
         $cookie = $config['cookie'];
         /** @var int $challengeTtl */
         $challengeTtl = $config['challenge_ttl'];
@@ -283,7 +290,8 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
             ->replaceArgument(1, new Reference($challengeManagerId))
             ->replaceArgument(2, new Reference($cookieFactoryId))
             ->replaceArgument(4, new Reference($sessionConfigId))
-            ->replaceArgument(6, new Reference($preprovisionerId))
+            ->replaceArgument(5, new Reference($repositoryId))
+            ->replaceArgument(7, new Reference($preprovisionerId))
             ->addTag('controller.service_arguments');
 
         $dispatcher = 'security.event_dispatcher.' . $firewallName;
@@ -356,7 +364,10 @@ final class DeviceBoundSessionFactory implements AuthenticatorFactoryInterface
         $container->setDefinition($authenticatorId, new ChildDefinition('dbsc.security.authenticator'))
             ->replaceArgument(0, new Reference($repositoryId))
             ->replaceArgument(1, new Reference($userProviderId))
-            ->replaceArgument(2, $cookie['name']);
+            ->replaceArgument(2, $cookie['name'])
+            ->replaceArgument(5, $cookie['lifetime'])
+            ->replaceArgument(6, $cookie['leeway'])
+            ->replaceArgument(7, $sessionLifetime);
 
         return $authenticatorId;
     }

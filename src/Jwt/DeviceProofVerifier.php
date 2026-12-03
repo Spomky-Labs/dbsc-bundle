@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Jwt;
 
+use function base64_decode;
 use function hash_equals;
 use function in_array;
 use function is_array;
@@ -14,8 +15,12 @@ use Jose\Component\Signature\JWSVerifier;
 use Jose\Component\Signature\Serializer\CompactSerializer;
 use const JSON_THROW_ON_ERROR;
 use JsonException;
+use function ltrim;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
+use function sprintf;
+use function strlen;
+use function strtr;
 use Throwable;
 
 /**
@@ -27,6 +32,10 @@ use Throwable;
  * {@see DeviceProof::UNBOUND_KEY} placeholder. The key type is checked against the algorithm
  * before verification, so an unsigned proof never validates against a device-bound session and
  * a signed proof never validates against an unbound one.
+ *
+ * The key embedded in a registration proof is reduced to the public members of a supported key
+ * type before it is used or stored, so the binding never keeps private parameters or arbitrary
+ * client-supplied data, and an RSA key below the minimum size is refused.
  */
 final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
 {
@@ -34,6 +43,20 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
      * The JWS algorithm of an unsigned proof, sent by a browser that could not bind a key.
      */
     private const ALGORITHM_NONE = 'none';
+
+    /**
+     * Public members kept for each supported key type.
+     */
+    private const PUBLIC_MEMBERS = [
+        'EC' => ['kty', 'crv', 'x', 'y'],
+        'RSA' => ['kty', 'n', 'e'],
+        'OKP' => ['kty', 'crv', 'x'],
+    ];
+
+    /**
+     * Minimum RSA modulus size, in bytes (2048 bits).
+     */
+    private const MIN_RSA_MODULUS_BYTES = 256;
 
     private CompactSerializer $serializer;
 
@@ -210,6 +233,39 @@ final readonly class DeviceProofVerifier implements DeviceProofVerifierInterface
         }
 
         /** @var array<string, mixed> $key */
-        return $key;
+        return $this->normalizeKey($key);
+    }
+
+    /**
+     * Reduces a client-supplied JWK to the public members of its key type.
+     *
+     * @param array<string, mixed> $key
+     *
+     * @return array<string, string>
+     */
+    private function normalizeKey(array $key): array
+    {
+        $type = $key['kty'] ?? null;
+        if (! is_string($type) || ! isset(self::PUBLIC_MEMBERS[$type])) {
+            throw InvalidProofException::unsupportedKey('unknown key type');
+        }
+
+        $normalized = [];
+        foreach (self::PUBLIC_MEMBERS[$type] as $member) {
+            $value = $key[$member] ?? null;
+            if (! is_string($value) || $value === '') {
+                throw InvalidProofException::unsupportedKey(sprintf('missing "%s"', $member));
+            }
+            $normalized[$member] = $value;
+        }
+
+        if ($type === 'RSA') {
+            $modulus = base64_decode(strtr($normalized['n'] ?? '', '-_', '+/'), true);
+            if ($modulus === false || strlen(ltrim($modulus, "\0")) < self::MIN_RSA_MODULUS_BYTES) {
+                throw InvalidProofException::unsupportedKey('RSA modulus shorter than 2048 bits');
+            }
+        }
+
+        return $normalized;
     }
 }

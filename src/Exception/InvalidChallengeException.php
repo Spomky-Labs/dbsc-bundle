@@ -16,6 +16,11 @@ final class InvalidChallengeException extends DbscException
         return new self('The presented challenge is unknown or has expired.');
     }
 
+    public static function notIssuedForThisRegistration(): self
+    {
+        return new self('The challenge was not issued for the registration of this user.');
+    }
+
     public static function sessionMismatch(): self
     {
         return new self('The challenge was not issued for this session.');

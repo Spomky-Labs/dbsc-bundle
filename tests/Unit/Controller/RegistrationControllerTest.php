@@ -22,6 +22,8 @@ use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 
 /**
  * @internal
@@ -99,10 +101,13 @@ final class RegistrationControllerTest extends TestCase
             'lifetime' => 600,
         ];
 
+        $tokenStorage = new TokenStorage();
+        $tokenStorage->setToken(new UsernamePasswordToken(new InMemoryUser('alice', null), 'main'));
+
         return new RegistrationController(
             $handler,
             new BoundCookieFactory($cookie),
-            new TokenStorage(),
+            $tokenStorage,
             $clock,
             preprovisioner: $preprovisioner,
         );

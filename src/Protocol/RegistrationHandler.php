@@ -6,15 +6,21 @@ namespace SpomkyLabs\DbscBundle\Protocol;
 
 use function hash_equals;
 use Psr\Clock\ClockInterface;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
+use SpomkyLabs\DbscBundle\Exception\InvalidChallengeException;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifierInterface;
+use SpomkyLabs\DbscBundle\Session\BoundCookieToken;
 use SpomkyLabs\DbscBundle\Session\SessionBinding;
 use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 
 /**
  * Handles the registration (StartSession) step: verifies the device key, consumes the
- * login challenge, records the binding and issues the first bound cookie.
+ * login challenge, records the binding and issues the first bound cookie. The challenge must be
+ * the one issued at the login of the very user being bound, so an authenticated session alone
+ * (for example a stolen session cookie) cannot register a device key. A registration without a
+ * user is refused.
  */
 final readonly class RegistrationHandler implements RegistrationHandlerInterface
 {
@@ -42,7 +48,14 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
         ?string $expectedAudience = null,
     ): IssuedSession {
         $proof = $this->verifier->verifyRegistration($proofToken, $expectedAudience);
-        $challenge = $this->challengeManager->consume($proof->challenge());
+        if ($userIdentifier === null) {
+            throw InvalidChallengeException::notIssuedForThisRegistration();
+        }
+
+        $challenge = $this->challengeManager->consume(
+            $proof->challenge(),
+            Challenge::registrationSubject($userIdentifier),
+        );
 
         $expectedAuthorization = $challenge->authorization;
         if ($expectedAuthorization !== null
@@ -56,14 +69,15 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
             throw InvalidProofException::providerKeyMismatch();
         }
 
+        $now = $this->clock->now()
+            ->getTimestamp();
         $sessionIdentifier = $this->tokens->generate();
-        $cookieToken = $this->tokens->generate();
+        $cookieToken = BoundCookieToken::create($this->tokens->generate(), $now);
         $this->bindings->save(new SessionBinding(
             $sessionIdentifier,
             $proof->publicKeyJwk,
             $userIdentifier,
-            $this->clock->now()
-                ->getTimestamp(),
+            $now,
             $cookieToken,
         ));
 
