@@ -40,4 +40,13 @@ final class InMemorySessionBindingRepository implements SessionBindingRepository
     {
         unset($this->bindings[$sessionIdentifier]);
     }
+
+    public function deleteByUserIdentifier(string $userIdentifier): void
+    {
+        foreach ($this->bindings as $sessionIdentifier => $binding) {
+            if ($binding->userIdentifier === $userIdentifier) {
+                unset($this->bindings[$sessionIdentifier]);
+            }
+        }
+    }
 }

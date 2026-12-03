@@ -21,7 +21,9 @@ use SpomkyLabs\DbscBundle\Jwt\JwkThumbprint;
 final readonly class SessionBinding
 {
     /**
-     * @param Jwk $publicKeyJwk the device public key, as a JWK array
+     * @param Jwk         $publicKeyJwk the device public key, as a JWK array
+     * @param string|null $cookieToken  the digest of the current bound-cookie token, as returned
+     *                                  by {@see BoundCookieToken::hash()}, never the token itself
      */
     public function __construct(
         public string $sessionIdentifier,
@@ -61,6 +63,15 @@ final readonly class SessionBinding
         return $sessionLifetime !== null
             && $this->createdAt !== null
             && $now >= $this->createdAt + $sessionLifetime;
+    }
+
+    /**
+     * Name of the HTTP session attribute that remembers which binding was registered from that
+     * session, so logout can delete it even when the bound cookie is not sent.
+     */
+    public static function sessionAttribute(string $cookieName): string
+    {
+        return '_dbsc.session_identifier.' . $cookieName;
     }
 
     /**

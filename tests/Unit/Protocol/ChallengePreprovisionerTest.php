@@ -36,7 +36,7 @@ final class ChallengePreprovisionerTest extends TestCase
         $header = (string) $response->headers->get(SecureSessionHeaders::CHALLENGE);
         static::assertMatchesRegularExpression('/^"[A-Za-z0-9_-]+";id="session-1"$/', $header);
         $value = explode('"', $header)[1];
-        static::assertSame('session-1', $manager->consume($value, 'session-1')->sessionIdentifier);
+        static::assertSame('session-1', $manager->consumeForRefresh($value, 'session-1')->sessionIdentifier);
     }
 
     #[Test]
@@ -46,17 +46,23 @@ final class ChallengePreprovisionerTest extends TestCase
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $store = new InMemoryChallengeStore($clock);
         $manager = new ChallengeManager($store, $clock, 300);
-        $response = new Response();
-        (new ChallengePreprovisioner($manager, 600, 300))->preprovision($response, 'session-1');
-        $value = explode('"', (string) $response->headers->get(SecureSessionHeaders::CHALLENGE))[1];
+        $preprovisioner = new ChallengePreprovisioner($manager, 600, 300);
+        $first = new Response();
+        $preprovisioner->preprovision($first, 'session-1');
+        $second = new Response();
+        $preprovisioner->preprovision($second, 'session-1');
 
         // When the cookie has just expired
         $clock->set(new DateTimeImmutable('2026-01-01T00:10:01+00:00'));
 
-        // Then the pre-provisioned challenge is still valid (until cookie lifetime + grace)
-        static::assertNotNull($store->get($value));
+        // Then a pre-provisioned challenge is still valid, until cookie lifetime + grace
+        static::assertNotNull(
+            $store->consume(explode('"', (string) $first->headers->get(SecureSessionHeaders::CHALLENGE))[1]),
+        );
         $clock->set(new DateTimeImmutable('2026-01-01T00:15:00+00:00'));
-        static::assertNull($store->get($value));
+        static::assertNull(
+            $store->consume(explode('"', (string) $second->headers->get(SecureSessionHeaders::CHALLENGE))[1]),
+        );
     }
 
     #[Test]

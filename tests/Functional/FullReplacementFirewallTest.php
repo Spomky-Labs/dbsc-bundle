@@ -107,7 +107,7 @@ final class FullReplacementFirewallTest extends WebTestCase
         $repository = static::getContainer()->get('dbsc.binding_repository.secured');
         $repository->save(new SessionBinding('sid-' . $random, [
             'kty' => 'EC',
-        ], $userIdentifier, $issuedAt, $cookieToken));
+        ], $userIdentifier, $issuedAt, BoundCookieToken::hash($cookieToken)));
 
         return $cookieToken;
     }

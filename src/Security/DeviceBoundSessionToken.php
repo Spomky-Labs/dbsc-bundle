@@ -19,9 +19,17 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * {@see isDeviceBound()} is false when the session was registered with the `none` algorithm:
  * the cookie is refreshed without a device signature, so it carries no cookie-theft protection.
  * A voter or controller can require a device-bound session for sensitive actions.
+ *
+ * It carries the identifier of the binding it was authenticated from as a token attribute, so
+ * logout can delete that binding.
  */
 final class DeviceBoundSessionToken extends RememberMeToken
 {
+    /**
+     * Name of the token (and passport) attribute holding the DBSC session identifier.
+     */
+    public const SESSION_IDENTIFIER = 'dbsc_session_identifier';
+
     public function __construct(
         UserInterface $user,
         string $firewallName,

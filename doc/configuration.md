@@ -102,8 +102,9 @@ specific reason to widen it.
 
 ### `challenge_ttl`
 
-How long an issued challenge stays valid, in seconds. Challenges are single use and consumed on
-success. A short lifetime is recommended.
+How long an issued challenge stays valid, in seconds (at least `1`). Challenges are single use: a
+presented challenge is consumed whether the proof is accepted or not. A short lifetime is
+recommended.
 
 ### `session_lifetime`
 
@@ -112,7 +113,7 @@ This is the durable, remember-me-like part: as long as the binding is valid, ref
 the user stays signed in even across cookie expiries and browser restarts. Once
 `createdAt + session_lifetime` is reached, the bound cookie is refused on every request, the refresh
 endpoint terminates the session and deletes the binding, and the user must log in interactively
-again. `null` (default) never expires.
+again. `null` (default) never expires; any other value must be at least `1`.
 
 Think of the two lifetimes as distinct knobs: `cookie.lifetime` (short, e.g. minutes) controls how
 often the browser refreshes; `session_lifetime` (long, e.g. 30 days) controls how long the login
@@ -159,8 +160,8 @@ development and tests only. See [Production storage](storage.md).
 
 ### `cookie`
 
-The attributes of the short-lived device-bound cookie. `lifetime` controls how often the browser
-refreshes; a short value (a few minutes) is typical. Keep `secure: true`, `http_only: true` and an
+The attributes of the short-lived device-bound cookie. `lifetime` (at least `1`) controls how often
+the browser refreshes; a short value (a few minutes) is typical. Keep `secure: true`, `http_only: true` and an
 appropriate `same_site`.
 
 The server enforces `lifetime` itself, not only the browser: each cookie value carries the time it
@@ -180,6 +181,11 @@ small.
 Logout cleanup is automatic: a per-firewall `LogoutEvent` listener deletes the binding (so the
 cookie can no longer be refreshed) and clears the bound cookie, exactly as Symfony's remember-me
 clears its persistent token and cookie. No application wiring is required.
+
+The binding is found from the bound cookie, from the security token when the user was
+authenticated from that cookie, and from the HTTP session it was registered in, so it is deleted
+even when the browser no longer sends the (expired) bound cookie. Only the binding of the device
+that logs out is deleted.
 
 ## Multiple firewalls
 

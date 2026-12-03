@@ -15,7 +15,10 @@ use SpomkyLabs\DbscBundle\Session\SessionBindingRepository;
 
 /**
  * Handles the registration (StartSession) step: verifies the device key, consumes the
- * login challenge, records the binding and issues the first bound cookie.
+ * login challenge, records the binding and issues the first bound cookie. The challenge must be
+ * the one issued at the login of the very user being bound, so an authenticated session alone
+ * (for example a stolen session cookie) cannot register a device key. Only the digest of the
+ * cookie token is recorded in the binding.
  */
 final readonly class RegistrationHandler implements RegistrationHandlerInterface
 {
@@ -38,12 +41,12 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
      */
     public function register(
         string $proofToken,
-        ?string $userIdentifier,
+        string $userIdentifier,
         string $origin,
         ?string $expectedAudience = null,
     ): IssuedSession {
         $proof = $this->verifier->verifyRegistration($proofToken, $expectedAudience);
-        $challenge = $this->challengeManager->consume($proof->challenge());
+        $challenge = $this->challengeManager->consumeForRegistration($proof->challenge(), $userIdentifier);
 
         $expectedAuthorization = $challenge->authorization;
         if ($expectedAuthorization !== null
@@ -66,7 +69,7 @@ final readonly class RegistrationHandler implements RegistrationHandlerInterface
             $proof->publicKeyJwk,
             $userIdentifier,
             $now,
-            $cookieToken,
+            BoundCookieToken::hash($cookieToken),
         ));
 
         return new IssuedSession(

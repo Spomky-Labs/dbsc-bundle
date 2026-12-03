@@ -18,6 +18,7 @@ use SpomkyLabs\DbscBundle\Protocol\SessionProvider;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionBadge;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Security\Core\User\InMemoryUser;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 use Symfony\Component\Security\Http\Authenticator\Passport\Passport;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
@@ -129,7 +130,7 @@ final class RegistrationHeaderListenerTest extends TestCase
             $header,
         );
         preg_match('/challenge="([^"]+)"/', $header, $matches);
-        static::assertSame('thumb-abc', $store->get($matches[1])?->providerKey);
+        static::assertSame('thumb-abc', $store->consume($matches[1])?->providerKey);
     }
 
     #[Test]
@@ -198,6 +199,8 @@ final class RegistrationHeaderListenerTest extends TestCase
             ->willReturn($passport);
         $event->method('getResponse')
             ->willReturn($response);
+        $event->method('getUser')
+            ->willReturn(new InMemoryUser('alice', null));
 
         return $event;
     }

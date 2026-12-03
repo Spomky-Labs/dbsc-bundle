@@ -7,7 +7,6 @@ namespace SpomkyLabs\DbscBundle\Controller;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use SpomkyLabs\DbscBundle\Challenge\ChallengeManagerInterface;
 use SpomkyLabs\DbscBundle\Exception\DbscException;
 use SpomkyLabs\DbscBundle\Exception\SessionExpiredException;
 use SpomkyLabs\DbscBundle\Exception\UnknownSessionException;
@@ -29,12 +28,16 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * A successful refresh is handed to the {@see ChallengePreprovisionerInterface}, which may attach
  * the next challenge to the response so the browser skips the unsigned first request next time.
+ *
+ * The proof is read from the `Secure-Session-Response` header only, as the specification defines
+ * no request body. A challenge is only issued by the handler for a session that has a live
+ * binding: an unknown session identifier is terminated straight away, so the endpoint cannot be
+ * used to fill the challenge store.
  */
 final readonly class RefreshController
 {
     public function __construct(
         private RefreshHandlerInterface $handler,
-        private ChallengeManagerInterface $challengeManager,
         private BoundCookieFactoryInterface $cookieFactory,
         private ClockInterface $clock,
         private SessionConfigFactoryInterface $configFactory,
@@ -52,7 +55,7 @@ final readonly class RefreshController
             ], Response::HTTP_BAD_REQUEST);
         }
 
-        $proof = $this->extractProof($request);
+        $proof = (string) $request->headers->get(SecureSessionHeaders::RESPONSE, '');
         if ($proof === '') {
             return $this->challenge($sessionIdentifier);
         }
@@ -65,19 +68,9 @@ final readonly class RefreshController
                 $request->getSchemeAndHttpHost() . $request->getPathInfo(),
             );
         } catch (SessionExpiredException $e) {
-            $this->logger->info('DBSC session expired on refresh.', [
-                'exception' => $e,
-            ]);
-
-            return $this->terminate();
+            return $this->expired($e);
         } catch (UnknownSessionException $e) {
-            $this->logger->info('DBSC session terminated on refresh.', [
-                'exception' => $e,
-            ]);
-
-            return new JsonResponse([
-                'error' => 'session_terminated',
-            ], Response::HTTP_UNAUTHORIZED);
+            return $this->unknown($e);
         } catch (DbscException $e) {
             $this->logger->warning('DBSC refresh rejected.', [
                 'exception' => $e,
@@ -95,32 +88,50 @@ final readonly class RefreshController
         return $response;
     }
 
-    private function extractProof(Request $request): string
-    {
-        $header = $request->headers->get(SecureSessionHeaders::RESPONSE);
-        if ($header !== null && $header !== '') {
-            return $header;
-        }
-
-        return trim($request->getContent());
-    }
-
     /**
      * Gracefully ends a session whose durable lifetime has elapsed: a `200` carrying a
      * `continue: false` document and a cleared bound cookie, so the browser stops refreshing
      * without treating it as an error.
      */
-    private function terminate(): Response
+    private function expired(SessionExpiredException $exception): Response
     {
+        $this->logger->info('DBSC session expired on refresh.', [
+            'exception' => $exception,
+        ]);
+
         $response = new JsonResponse($this->configFactory->terminate());
         $response->headers->setCookie($this->cookieFactory->clear());
 
         return $response;
     }
 
+    /**
+     * Ends a session the server no longer knows with a terminating `401`.
+     */
+    private function unknown(UnknownSessionException $exception): Response
+    {
+        $this->logger->info('DBSC session terminated on refresh.', [
+            'exception' => $exception,
+        ]);
+
+        return new JsonResponse([
+            'error' => 'session_terminated',
+        ], Response::HTTP_UNAUTHORIZED);
+    }
+
+    /**
+     * Asks the device to sign a fresh challenge (`403`), or ends the session when it has no live
+     * binding to issue a challenge for.
+     */
     private function challenge(string $sessionIdentifier): Response
     {
-        $challenge = $this->challengeManager->issue($sessionIdentifier);
+        try {
+            $challenge = $this->handler->challenge($sessionIdentifier);
+        } catch (SessionExpiredException $e) {
+            return $this->expired($e);
+        } catch (UnknownSessionException $e) {
+            return $this->unknown($e);
+        }
 
         $response = new JsonResponse(null, Response::HTTP_FORBIDDEN);
         $response->headers->set(

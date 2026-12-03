@@ -195,6 +195,66 @@ final class DeviceProofVerifierTest extends TestCase
     }
 
     #[Test]
+    public function itKeepsOnlyThePublicMembersOfTheEmbeddedKey(): void
+    {
+        // Given a registration proof embedding the whole key, private part and extra members included
+        $key = JWKFactory::createECKey('P-256', [
+            'kid' => 'client-chosen',
+        ]);
+        $token = $this->sign($key, [
+            'jti' => 'x',
+            'key' => $key->all(),
+        ]);
+
+        // When
+        $proof = $this->verifier()
+            ->verifyRegistration($token);
+
+        // Then only the public members of the key type are returned for storage
+        static::assertSame(['kty', 'crv', 'x', 'y'], array_keys($proof->publicKeyJwk));
+    }
+
+    #[Test]
+    public function itRejectsAnEmbeddedKeyOfAnUnsupportedType(): void
+    {
+        // Given a registration proof embedding a symmetric key
+        $key = JWKFactory::createECKey('P-256');
+        $token = $this->sign($key, [
+            'jti' => 'x',
+            'key' => [
+                'kty' => 'oct',
+                'k' => 'c2VjcmV0',
+            ],
+        ]);
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+
+        // When
+        $this->verifier()
+            ->verifyRegistration($token);
+    }
+
+    #[Test]
+    public function itRejectsAnEmbeddedRsaKeyShorterThan2048Bits(): void
+    {
+        // Given a registration proof embedding a 1024-bit RSA key
+        $key = JWKFactory::createECKey('P-256');
+        $token = $this->sign($key, [
+            'jti' => 'x',
+            'key' => JWKFactory::createRSAKey(1024)->toPublic()->all(),
+        ]);
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('RSA modulus shorter than 2048 bits');
+
+        // When
+        $this->verifier()
+            ->verifyRegistration($token);
+    }
+
+    #[Test]
     public function itAcceptsAnUnsignedRegistrationProofWhenNoneIsAllowed(): void
     {
         // Given a firewall that lists "none" and a browser that could not bind a key

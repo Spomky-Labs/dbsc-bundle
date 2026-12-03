@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Challenge;
 
+use function hash_equals;
 use Psr\Clock\ClockInterface;
 use SpomkyLabs\DbscBundle\Exception\InvalidChallengeException;
 
@@ -19,56 +20,87 @@ final readonly class ChallengeManager implements ChallengeManagerInterface
     ) {
     }
 
-    public function issue(
-        ?string $sessionIdentifier = null,
+    public function issueForRegistration(
+        string $userIdentifier,
         ?string $authorization = null,
         ?string $providerKey = null,
-        ?int $ttl = null,
     ): Challenge {
-        $value = self::base64UrlEncode(random_bytes(32));
-        $challenge = new Challenge(
-            $value,
-            $this->clock->now()
-                ->getTimestamp() + ($ttl ?? $this->ttl),
-            $sessionIdentifier,
-            $authorization,
-            $providerKey,
+        return $this->issue(
+            new Challenge(
+                $this->generateValue(),
+                $this->expiry(null),
+                null,
+                $authorization,
+                $providerKey,
+                $userIdentifier,
+            ),
         );
+    }
+
+    public function issueForRefresh(string $sessionIdentifier, ?int $ttl = null): Challenge
+    {
+        return $this->issue(new Challenge($this->generateValue(), $this->expiry($ttl), $sessionIdentifier));
+    }
+
+    public function consumeForRegistration(string $value, string $userIdentifier): Challenge
+    {
+        $challenge = $this->take($value);
+        if ($challenge->sessionIdentifier !== null
+            || $challenge->userIdentifier === null
+            || ! hash_equals($challenge->userIdentifier, $userIdentifier)
+        ) {
+            throw InvalidChallengeException::notIssuedForThisRegistration();
+        }
+
+        return $challenge;
+    }
+
+    public function consumeForRefresh(string $value, string $sessionIdentifier): Challenge
+    {
+        $challenge = $this->take($value);
+        if ($challenge->userIdentifier !== null
+            || $challenge->sessionIdentifier === null
+            || ! hash_equals($challenge->sessionIdentifier, $sessionIdentifier)
+        ) {
+            throw InvalidChallengeException::sessionMismatch();
+        }
+
+        return $challenge;
+    }
+
+    private function issue(Challenge $challenge): Challenge
+    {
         $this->store->save($challenge);
 
         return $challenge;
     }
 
     /**
-     * Validates that the presented challenge value was issued, not expired and (when given)
-     * bound to the expected session. Consumes it on success so it cannot be replayed and returns
-     * it so the caller can inspect what was bound to it.
+     * Removes the presented challenge from the store before anything is checked about it, so a
+     * challenge presented for the wrong purpose or subject is spent all the same.
      */
-    public function consume(string $value, ?string $expectedSessionIdentifier = null): Challenge
+    private function take(string $value): Challenge
     {
         if ($value === '') {
             throw InvalidChallengeException::missing();
         }
 
-        $challenge = $this->store->get($value);
-        if ($challenge === null) {
+        $challenge = $this->store->consume($value);
+        if ($challenge === null || $challenge->isExpired($this->clock->now()->getTimestamp())) {
             throw InvalidChallengeException::unknownOrExpired();
         }
-
-        if ($expectedSessionIdentifier !== null
-            && $challenge->sessionIdentifier !== null
-            && ! hash_equals($challenge->sessionIdentifier, $expectedSessionIdentifier)
-        ) {
-            throw InvalidChallengeException::sessionMismatch();
-        }
-
-        $this->store->consume($value);
 
         return $challenge;
     }
 
-    private static function base64UrlEncode(string $data): string
+    private function expiry(?int $ttl): int
     {
-        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+        return $this->clock->now()
+            ->getTimestamp() + ($ttl ?? $this->ttl);
+    }
+
+    private function generateValue(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     }
 }

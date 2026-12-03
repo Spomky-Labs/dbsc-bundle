@@ -18,11 +18,19 @@ interface SessionBindingRepository
     public function findBySessionIdentifier(string $sessionIdentifier): ?SessionBinding;
 
     /**
-     * Finds the binding whose current bound-cookie token matches the given value. Used by
-     * the security authenticator to resolve the user from the device-bound cookie when it
-     * replaces the long-lived session cookie entirely.
+     * Finds the binding whose current bound-cookie token digest equals the given value. The
+     * argument is the digest returned by {@see BoundCookieToken::hash()}, which is also what
+     * {@see SessionBinding::$cookieToken} holds; the raw cookie value is never passed here. Used
+     * by the security authenticator to resolve the user from the device-bound cookie.
      */
     public function findByCookieToken(string $cookieToken): ?SessionBinding;
 
     public function deleteBySessionIdentifier(string $sessionIdentifier): void;
+
+    /**
+     * Deletes every binding of a user, signing all their devices out of their device-bound
+     * sessions. Call it when the account's credentials change or the account is compromised
+     * (password change or reset, "sign out everywhere", account deactivation).
+     */
+    public function deleteByUserIdentifier(string $userIdentifier): void;
 }

@@ -49,7 +49,12 @@ final readonly class RegistrationHeaderListener
 
         $authorization = $badge->getAuthorization();
         $provider = $badge->getProvider();
-        $challenge = $this->challengeManager->issue(null, $authorization, $provider?->keyThumbprint);
+        $challenge = $this->challengeManager->issueForRegistration(
+            $event->getUser()
+                ->getUserIdentifier(),
+            $authorization,
+            $provider?->keyThumbprint,
+        );
         $algorithms = implode(' ', $this->algorithmProvider->getAllowedNames());
 
         $header = sprintf(

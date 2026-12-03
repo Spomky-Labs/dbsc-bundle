@@ -27,24 +27,15 @@ final class InMemoryChallengeStore implements ChallengeStore
         $this->challenges[$challenge->value] = $challenge;
     }
 
-    public function get(string $value): ?Challenge
+    public function consume(string $value): ?Challenge
     {
         $challenge = $this->challenges[$value] ?? null;
-        if ($challenge === null) {
-            return null;
-        }
+        unset($this->challenges[$value]);
 
-        if ($challenge->isExpired($this->clock->now()->getTimestamp())) {
-            unset($this->challenges[$value]);
-
+        if ($challenge === null || $challenge->isExpired($this->clock->now()->getTimestamp())) {
             return null;
         }
 
         return $challenge;
-    }
-
-    public function consume(string $value): void
-    {
-        unset($this->challenges[$value]);
     }
 }

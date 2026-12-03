@@ -7,6 +7,7 @@ namespace SpomkyLabs\DbscBundle\Tests\Unit\Controller;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use SpomkyLabs\DbscBundle\Challenge\Challenge;
 use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\Controller\RefreshController;
@@ -66,6 +67,86 @@ final class RefreshControllerTest extends TestCase
     }
 
     #[Test]
+    public function itChallengesAKnownSessionThatPresentsNoProof(): void
+    {
+        // Given a handler that issues a challenge for the session
+        $handler = static::createStub(RefreshHandlerInterface::class);
+        $handler->method('challenge')
+            ->willReturn(new Challenge('challenge-1', 1_800_000_000, 'session-1'));
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When no proof is presented
+        $response = $this->controller($handler)
+            ->__invoke($request);
+
+        // Then the device is challenged
+        static::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        static::assertSame(
+            '"challenge-1";id="session-1"',
+            (string) $response->headers->get(SecureSessionHeaders::CHALLENGE),
+        );
+    }
+
+    #[Test]
+    public function itDoesNotChallengeAnUnknownSession(): void
+    {
+        // Given a handler that knows no binding for the session
+        $handler = static::createStub(RefreshHandlerInterface::class);
+        $handler->method('challenge')
+            ->willThrowException(UnknownSessionException::forIdentifier('session-1'));
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When no proof is presented
+        $response = $this->controller($handler)
+            ->__invoke($request);
+
+        // Then the session is terminated and no challenge is issued
+        static::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        static::assertFalse($response->headers->has(SecureSessionHeaders::CHALLENGE));
+    }
+
+    #[Test]
+    public function itGracefullyTerminatesAnExpiredSessionThatPresentsNoProof(): void
+    {
+        // Given a handler that reports the session lifetime has elapsed when asked for a challenge
+        $handler = static::createStub(RefreshHandlerInterface::class);
+        $handler->method('challenge')
+            ->willThrowException(SessionExpiredException::forIdentifier('session-1'));
+        $request = Request::create('/dbsc/refresh', 'POST');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When no proof is presented
+        $response = $this->controller($handler)
+            ->__invoke($request);
+
+        // Then
+        static::assertSame(Response::HTTP_OK, $response->getStatusCode());
+        static::assertSame('{"continue":false}', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function itIgnoresAProofSentInTheRequestBody(): void
+    {
+        // Given a request carrying a proof in its body instead of the Secure-Session-Response header
+        $handler = static::createMock(RefreshHandlerInterface::class);
+        $handler->expects(static::never())
+            ->method('refresh');
+        $handler->method('challenge')
+            ->willReturn(new Challenge('challenge-1', 1_800_000_000, 'session-1'));
+        $request = Request::create('/dbsc/refresh', 'POST', [], [], [], [], 'a-proof');
+        $request->headers->set(SecureSessionHeaders::SESSION_ID, 'session-1');
+
+        // When
+        $response = $this->controller($handler)
+            ->__invoke($request);
+
+        // Then the body is not read as a proof: the device is challenged
+        static::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+    }
+
+    #[Test]
     public function itPreprovisionsTheNextChallengeOnASuccessfulRefresh(): void
     {
         // Given a handler that grants the refresh and a firewall with pre-provisioning enabled
@@ -121,7 +202,6 @@ final class RefreshControllerTest extends TestCase
 
         return new RefreshController(
             $handler,
-            new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300),
             new BoundCookieFactory($cookie),
             $clock,
             new SessionConfigFactory('/dbsc/refresh', $cookie),
