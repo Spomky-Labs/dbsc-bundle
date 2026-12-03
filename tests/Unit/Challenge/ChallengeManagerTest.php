@@ -100,6 +100,19 @@ final class ChallengeManagerTest extends TestCase
         static::assertNotSame('', $challenge->value);
     }
 
+    #[Test]
+    public function itPreservesTheProviderKeyWithATtlOverride(): void
+    {
+        $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+        $manager = new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300);
+        $challenge = $manager->issue(null, null, 'provider-key', 900);
+
+        static::assertSame('provider-key', $challenge->providerKey);
+        static::assertSame($clock->now()->getTimestamp() + 900, $challenge->expiresAt);
+        static::assertSame('provider-key', $manager->consume($challenge->value)->providerKey);
+        static::assertSame($clock->now()->getTimestamp() + 300, $manager->issue()->expiresAt);
+    }
+
     private function createManager(): ChallengeManager
     {
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));

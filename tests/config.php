@@ -44,6 +44,12 @@ return static function (ContainerConfigurator $container): void {
         ],
     ]);
 
+    $container->extension('dbsc', [
+        'federation' => [
+            'relying_origins' => ['https://rp.example'],
+        ],
+    ]);
+
     $container->extension('security', [
         'providers' => [
             'in_memory' => [
@@ -73,6 +79,7 @@ return static function (ContainerConfigurator $container): void {
                 'provider' => 'in_memory',
                 'device_bound_session' => [
                     'authenticate' => true,
+                    'preprovision_challenge' => true,
                 ],
             ],
             'main' => [

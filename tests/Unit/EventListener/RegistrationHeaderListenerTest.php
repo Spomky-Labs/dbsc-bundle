@@ -14,6 +14,7 @@ use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\EventListener\RegistrationHeaderListener;
 use SpomkyLabs\DbscBundle\Http\SecureSessionHeaders;
 use SpomkyLabs\DbscBundle\Jwt\AlgorithmProvider;
+use SpomkyLabs\DbscBundle\Protocol\SessionProvider;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionBadge;
 use SpomkyLabs\DbscBundle\Tests\FixedClock;
 use Symfony\Component\HttpFoundation\Response;
@@ -97,12 +98,54 @@ final class RegistrationHeaderListenerTest extends TestCase
         // When
         $this->listener()
             ->onLoginSuccess($this->event($passport, $default));
-        $this->listener(['ES256', 'none'])
+        $this->listener(algorithms: ['ES256', 'none'])
             ->onLoginSuccess($this->event($passport, $unbound));
 
         // Then only the opted-in firewall offers "none" to the browser
         static::assertStringStartsWith('(ES256);', (string) $default->headers->get(SecureSessionHeaders::REGISTRATION));
         static::assertStringStartsWith('(ES256 none);', (string) $unbound->headers->get(SecureSessionHeaders::REGISTRATION));
+    }
+
+    #[Test]
+    public function itEmitsTheProviderParametersAndBindsTheKeyToTheChallenge(): void
+    {
+        // Given an enabled badge naming a session provider to share a key with
+        $response = new Response();
+        $passport = new SelfValidatingPassport(new UserBadge('alice'));
+        $passport->addBadge((new DeviceBoundSessionBadge())->enable()->setProvider(
+            new SessionProvider('https://idp.example', 'idp-session-1', 'thumb-abc'),
+        ));
+        $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+        $store = new InMemoryChallengeStore($clock);
+
+        // When
+        $this->listener(store: $store, clock: $clock)
+            ->onLoginSuccess($this->event($passport, $response));
+
+        // Then the header carries the three provider parameters and the challenge expects that key
+        $header = (string) $response->headers->get(SecureSessionHeaders::REGISTRATION);
+        static::assertStringContainsString(
+            ';provider_key="thumb-abc";provider_session_id="idp-session-1";provider_url="https://idp.example"',
+            $header,
+        );
+        preg_match('/challenge="([^"]+)"/', $header, $matches);
+        static::assertSame('thumb-abc', $store->get($matches[1])?->providerKey);
+    }
+
+    #[Test]
+    public function itOmitsTheProviderParametersWithoutAProvider(): void
+    {
+        // Given an enabled badge without a provider
+        $response = new Response();
+        $passport = new SelfValidatingPassport(new UserBadge('alice'));
+        $passport->addBadge((new DeviceBoundSessionBadge())->enable());
+
+        // When
+        $this->listener()
+            ->onLoginSuccess($this->event($passport, $response));
+
+        // Then
+        static::assertStringNotContainsString('provider_', (string) $response->headers->get(SecureSessionHeaders::REGISTRATION));
     }
 
     #[Test]
@@ -139,10 +182,10 @@ final class RegistrationHeaderListenerTest extends TestCase
     /**
      * @param list<string> $algorithms
      */
-    private function listener(array $algorithms = ['ES256']): RegistrationHeaderListener
+    private function listener(?InMemoryChallengeStore $store = null, ?FixedClock $clock = null, array $algorithms = ['ES256']): RegistrationHeaderListener
     {
-        $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
-        $challengeManager = new ChallengeManager(new InMemoryChallengeStore($clock), $clock, 300);
+        $clock ??= new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
+        $challengeManager = new ChallengeManager($store ?? new InMemoryChallengeStore($clock), $clock, 300);
         $algorithmProvider = new AlgorithmProvider([new ES256(), new None()], $algorithms);
 
         return new RegistrationHeaderListener($challengeManager, $algorithmProvider, '/dbsc/register');

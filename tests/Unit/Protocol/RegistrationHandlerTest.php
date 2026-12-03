@@ -9,6 +9,7 @@ use Jose\Component\Core\AlgorithmManager;
 use Jose\Component\Core\JWK;
 use Jose\Component\KeyManagement\JWKFactory;
 use Jose\Component\Signature\Algorithm\ES256;
+use Jose\Component\Signature\Algorithm\None;
 use Jose\Component\Signature\JWSBuilder;
 use Jose\Component\Signature\Serializer\CompactSerializer;
 use const JSON_THROW_ON_ERROR;
@@ -18,7 +19,9 @@ use SpomkyLabs\DbscBundle\Challenge\ChallengeManager;
 use SpomkyLabs\DbscBundle\Challenge\InMemoryChallengeStore;
 use SpomkyLabs\DbscBundle\Exception\InvalidProofException;
 use SpomkyLabs\DbscBundle\Jwt\AlgorithmProvider;
+use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
 use SpomkyLabs\DbscBundle\Jwt\DeviceProofVerifier;
+use SpomkyLabs\DbscBundle\Jwt\JwkThumbprint;
 use SpomkyLabs\DbscBundle\Protocol\RegistrationHandler;
 use SpomkyLabs\DbscBundle\Protocol\SessionConfigFactory;
 use SpomkyLabs\DbscBundle\Protocol\TokenGenerator;
@@ -99,9 +102,70 @@ final class RegistrationHandlerTest extends TestCase
         static::assertNotNull($this->bindings->findBySessionIdentifier($issued->sessionIdentifier));
     }
 
-    private function handler(): RegistrationHandler
+    #[Test]
+    public function itRegistersAFederatedSessionWhenTheProofEmbedsTheProviderKey(): void
     {
-        $verifier = new DeviceProofVerifier(new AlgorithmProvider([new ES256()], ['ES256']));
+        // Given a challenge bound to the provider key thumbprint, and a proof made with that very key
+        $providerKey = JWKFactory::createECKey('P-256');
+        $challenge = $this->challengeManager->issue(null, null, JwkThumbprint::sha256($providerKey->toPublic()->all()));
+        $proof = $this->sign($providerKey, [
+            'jti' => $challenge->value,
+        ]);
+
+        // When
+        $issued = $this->handler()
+            ->register($proof, 'alice', 'https://rp.example');
+
+        // Then the binding records the shared key
+        $binding = $this->bindings->findBySessionIdentifier($issued->sessionIdentifier);
+        static::assertSame(JwkThumbprint::sha256($providerKey->toPublic()->all()), $binding?->keyThumbprint());
+    }
+
+    #[Test]
+    public function itRejectsAFederatedRegistrationMadeWithAnotherKey(): void
+    {
+        // Given a challenge expecting the provider key, and a proof made with a fresh key instead
+        $providerKey = JWKFactory::createECKey('P-256');
+        $challenge = $this->challengeManager->issue(null, null, JwkThumbprint::sha256($providerKey->toPublic()->all()));
+        $proof = $this->sign(JWKFactory::createECKey('P-256'), [
+            'jti' => $challenge->value,
+        ]);
+
+        // Then
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('provider_key');
+
+        // When
+        $this->handler()
+            ->register($proof, 'alice', 'https://rp.example');
+    }
+
+    #[Test]
+    public function itRejectsAnUnsignedFederatedRegistration(): void
+    {
+        $providerKey = JWKFactory::createECKey('P-256');
+        $challenge = $this->challengeManager->issue(null, null, JwkThumbprint::sha256($providerKey->toPublic()->all()));
+        $jws = (new JWSBuilder(new AlgorithmManager([new None()])))->create()
+            ->withPayload(json_encode(['jti' => $challenge->value], JSON_THROW_ON_ERROR))
+            ->addSignature(new JWK(DeviceProof::UNBOUND_KEY), [
+                'alg' => 'none',
+                'typ' => 'dbsc+jwt',
+            ])
+            ->build();
+        $proof = (new CompactSerializer())->serialize($jws, 0);
+
+        $this->expectException(InvalidProofException::class);
+        $this->expectExceptionMessage('provider_key');
+
+        $this->handler(['ES256', 'none'])->register($proof, 'alice', 'https://rp.example');
+    }
+
+    /**
+     * @param list<string> $algorithms
+     */
+    private function handler(array $algorithms = ['ES256']): RegistrationHandler
+    {
+        $verifier = new DeviceProofVerifier(new AlgorithmProvider([new ES256(), new None()], $algorithms));
         $configFactory = new SessionConfigFactory('/dbsc/refresh', [
             'name' => 'dbsc_session',
             'path' => '/',

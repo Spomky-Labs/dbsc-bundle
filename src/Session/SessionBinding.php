@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\DbscBundle\Session;
 
 use SpomkyLabs\DbscBundle\Jwt\DeviceProof;
+use SpomkyLabs\DbscBundle\Jwt\JwkThumbprint;
 
 /**
  * The association between a DBSC session and the device-bound public key that must sign
@@ -39,6 +40,16 @@ final readonly class SessionBinding
     public function isDeviceBound(): bool
     {
         return ($this->publicKeyJwk['kty'] ?? null) !== DeviceProof::UNBOUND_KEY['kty'];
+    }
+
+    /**
+     * SHA-256 JWK thumbprint of the device key. A session provider hands it, with the session
+     * identifier, to a relying party that wants to register a session sharing this key (the
+     * `provider_key` / `provider_session_id` registration parameters).
+     */
+    public function keyThumbprint(): string
+    {
+        return JwkThumbprint::sha256($this->publicKeyJwk);
     }
 
     /**

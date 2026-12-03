@@ -100,6 +100,7 @@ final class DbscDataCollector implements DataCollectorInterface
                 'cookie_preview' => $present ? $this->preview((string) $cookieValue) : null,
                 'algorithms' => $config['algorithms'] ?? [],
                 'challenge_ttl' => $config['challenge_ttl'] ?? null,
+                'preprovision_challenge' => (bool) ($config['preprovision_challenge'] ?? false),
                 'session_lifetime' => $config['session_lifetime'] ?? null,
                 'authenticate' => (bool) ($config['authenticate'] ?? false),
                 'always' => (bool) ($config['always'] ?? false),
@@ -168,14 +169,21 @@ final class DbscDataCollector implements DataCollectorInterface
      * The registration header parsed into its components, or null when no registration was offered.
      * Defaults gracefully so profiles collected before this key existed stay viewable.
      *
-     * @return array{algorithms: list<string>, challenge: string|null, path: string|null, authorization: string|null}|null
+     * @return array{algorithms: list<string>, challenge: string|null, path: string|null, authorization: string|null, provider_url: string|null, provider_session_id: string|null, provider_key: string|null}|null
      */
     public function getRegistration(): ?array
     {
         /** @var array{algorithms: list<string>, challenge: string|null, path: string|null, authorization: string|null}|null $registration */
         $registration = $this->data['registration'] ?? null;
+        if ($registration === null) {
+            return null;
+        }
 
-        return $registration;
+        return $registration + [
+            'provider_url' => null,
+            'provider_session_id' => null,
+            'provider_key' => null,
+        ];
     }
 
     public function getSkipped(): ?string
@@ -205,6 +213,7 @@ final class DbscDataCollector implements DataCollectorInterface
             'cookie_preview' => null,
             'algorithms' => [],
             'challenge_ttl' => null,
+            'preprovision_challenge' => false,
             'session_lifetime' => null,
             'authenticate' => false,
             'always' => false,
@@ -297,6 +306,7 @@ final class DbscDataCollector implements DataCollectorInterface
             'had_proof' => $proof !== null,
             'proof_header' => $proof !== null ? $this->decodeSegment($proof, 0) : null,
             'proof_payload' => $proof !== null ? $this->decodeSegment($proof, 1) : null,
+            'challenge' => $response->headers->get(SecureSessionHeaders::CHALLENGE),
             'outcome' => match (true) {
                 $status === Response::HTTP_OK => 'registered',
                 $status === Response::HTTP_BAD_REQUEST => 'registration_failed',
@@ -428,7 +438,7 @@ final class DbscDataCollector implements DataCollectorInterface
     /**
      * Parses the registration header into its components for display.
      *
-     * @return array{algorithms: list<string>, challenge: string|null, path: string|null, authorization: string|null}
+     * @return array{algorithms: list<string>, challenge: string|null, path: string|null, authorization: string|null, provider_url: string|null, provider_session_id: string|null, provider_key: string|null}
      */
     private function parseRegistration(string $header): array
     {
@@ -444,6 +454,9 @@ final class DbscDataCollector implements DataCollectorInterface
             'challenge' => $this->extractAttribute($header, 'challenge'),
             'path' => $this->extractAttribute($header, 'path'),
             'authorization' => $this->extractAttribute($header, 'authorization'),
+            'provider_url' => $this->extractAttribute($header, 'provider_url'),
+            'provider_session_id' => $this->extractAttribute($header, 'provider_session_id'),
+            'provider_key' => $this->extractAttribute($header, 'provider_key'),
         ];
     }
 
