@@ -65,7 +65,5 @@
             "name": "spomky-labs/dbsc-bundle",
             "url": "https://github.com/spomky-labs/dbsc-bundle"
         }
-    },
-    "minimum-stability": "dev",
-    "prefer-stable": true
+    }
 }
