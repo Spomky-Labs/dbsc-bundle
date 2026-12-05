@@ -15,6 +15,7 @@ deptrac:
               - { type: classLike, value: '^Symfony\\Component\\EventDispatcher' }
               - { type: classLike, value: '^Symfony\\Component\\HttpFoundation' }
               - { type: classLike, value: '^Symfony\\Component\\HttpKernel' }
+              - { type: classLike, value: '^Symfony\\Component\\RateLimiter' }
               - { type: classLike, value: '^Symfony\\Component\\Routing' }
               - { type: classLike, value: '^Symfony\\Component\\Security' }
               - { type: classLike, value: '^Psr\\Clock' }
