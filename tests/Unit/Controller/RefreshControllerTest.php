@@ -106,8 +106,7 @@ final class RefreshControllerTest extends TestCase
     private function controller(
         RefreshHandlerInterface $handler,
         ?InMemorySessionBindingRepository $bindings = null,
-    ): RefreshController
-    {
+    ): RefreshController {
         $clock = new FixedClock(new DateTimeImmutable('2026-01-01T00:00:00+00:00'));
         $cookie = [
             'name' => 'dbsc_session',
