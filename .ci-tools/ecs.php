@@ -17,6 +17,7 @@ use PhpCsFixer\Fixer\Phpdoc\NoSuperfluousPhpdocTagsFixer;
 use PhpCsFixer\Fixer\Phpdoc\PhpdocOrderFixer;
 use PhpCsFixer\Fixer\Phpdoc\PhpdocTrimConsecutiveBlankLineSeparationFixer;
 use PhpCsFixer\Fixer\PhpTag\LinebreakAfterOpeningTagFixer;
+use PhpCsFixer\Fixer\PhpUnit\PhpUnitSetUpTearDownVisibilityFixer;
 use PhpCsFixer\Fixer\PhpUnit\PhpUnitTestAnnotationFixer;
 use PhpCsFixer\Fixer\PhpUnit\PhpUnitTestCaseStaticMethodCallsFixer;
 use PhpCsFixer\Fixer\PhpUnit\PhpUnitTestClassRequiresCoversFixer;
@@ -26,19 +27,13 @@ use PhpCsFixer\Fixer\Strict\StrictComparisonFixer;
 use PhpCsFixer\Fixer\Strict\StrictParamFixer;
 use PhpCsFixer\Fixer\Whitespace\ArrayIndentationFixer;
 use PhpCsFixer\Fixer\Whitespace\MethodChainingIndentationFixer;
+use Symplify\CodingStandard\Fixer\Spacing\MethodChainingNewlineFixer;
 use Symplify\EasyCodingStandard\Config\ECSConfig;
 use Symplify\EasyCodingStandard\ValueObject\Set\SetList;
 
+$header = '';
+
 return ECSConfig::configure()
-    ->withPaths([
-        __DIR__ . '/../src',
-        __DIR__ . '/../tests',
-        __DIR__ . '/../config',
-        __DIR__ . '/../castor.php',
-        __DIR__ . '/ecs.php',
-        __DIR__ . '/rector.php',
-    ])
-    ->withParallel()
     ->withSets([
         SetList::PSR_12,
         SetList::CLEAN_CODE,
@@ -52,12 +47,15 @@ return ECSConfig::configure()
         SetList::NAMESPACES,
     ])
     ->withRules([
+        // Formerly provided by the removed SetList::STRICT
         StrictParamFixer::class,
         StrictComparisonFixer::class,
+        DeclareStrictTypesFixer::class,
+        // Formerly provided by the removed SetList::PHPUNIT
+        PhpUnitSetUpTearDownVisibilityFixer::class,
         ArrayIndentationFixer::class,
         OrderedImportsFixer::class,
         ProtectedToPrivateFixer::class,
-        DeclareStrictTypesFixer::class,
         NativeConstantInvocationFixer::class,
         LinebreakAfterOpeningTagFixer::class,
         CombineConsecutiveIssetsFixer::class,
@@ -78,7 +76,7 @@ return ECSConfig::configure()
         'strict' => true,
     ])
     ->withConfiguredRule(HeaderCommentFixer::class, [
-        'header' => '',
+        'header' => $header,
     ])
     ->withConfiguredRule(AlignMultilineCommentFixer::class, [
         'comment_type' => 'all_multiline',
@@ -94,4 +92,14 @@ return ECSConfig::configure()
     ->withSkip([
         PhpUnitTestClassRequiresCoversFixer::class,
         MethodChainingIndentationFixer::class => [__DIR__ . '/../config'],
+        MethodChainingNewlineFixer::class => [__DIR__ . '/../config'],
+    ])
+    ->withParallel()
+    ->withPaths([
+        __DIR__ . '/../src',
+        __DIR__ . '/../tests',
+        __DIR__ . '/../config',
+        __DIR__ . '/../castor.php',
+        __DIR__ . '/ecs.php',
+        __DIR__ . '/rector.php',
     ]);

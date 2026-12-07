@@ -3,7 +3,6 @@ name: 📁 PHP CI
 on:
   push:
     branches:
-      - "main"
       - "*.x"
   pull_request: ~
   workflow_dispatch: ~
@@ -17,7 +16,7 @@ jobs:
     name: "0️⃣ Pre-checks"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
 
       - name: "Check file permissions"
         run: |
@@ -35,105 +34,132 @@ jobs:
             exit 1
           fi
 
-  phpstan:
-    name: "1️⃣ Static Analysis (PHPStan)"
+  prepare_dependencies:
+    name: "📦 Prepare Composer Dependencies"
     needs: [pre_checks]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
+  phpstan:
+    name: "1️⃣ Static Analysis (PHPStan)"
+    needs: [prepare_dependencies]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/spomky-labs/phpqa:8.4
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
+        with:
+          dependency-versions: highest
+          composer-options: --optimize-autoloader
+
       - run: castor phpstan
 
   ecs:
     name: "2️⃣ Coding Standards (ECS)"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
       - run: castor ecs
 
   rector:
     name: "3️⃣ Refactoring (Rector)"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
       - run: castor rector
 
   validate:
     name: "4️⃣ Validate composer.json"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
       - run: |
           composer dump-autoload --optimize --strict-psr
           composer validate --strict
 
   lint:
     name: "5️⃣ Syntax Check"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
       - run: composer exec -- parallel-lint src tests config
 
   check_licenses:
     name: "6️⃣ License Check"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
       - run: castor check-licenses
 
   deptrac:
     name: "7️⃣ Architecture Layer Check (Deptrac)"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/spomky-labs/phpqa:8.4
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: highest
           composer-options: --optimize-autoloader
+
       - run: castor deptrac
 
   tests:
-    name: "8️⃣ Tests (PHP ${{ matrix.php-version }}${{ matrix.lowest-deps && ' --prefer-lowest' || '' }})"
+    name: "8️⃣ Unit & Functional Tests (PHP ${{ matrix.php-version }}${{ matrix.lowest-deps && ' --prefer-lowest' || '' }})"
     needs:
+      - prepare_dependencies
       - phpstan
       - ecs
       - rector
@@ -157,20 +183,43 @@ jobs:
     env:
       XDEBUG_MODE: coverage
     steps:
-      - uses: actions/checkout@v6
-      - uses: ramsey/composer-install@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: ramsey/composer-install@4.0.0
         with:
           dependency-versions: ${{ matrix.lowest-deps && 'lowest' || 'highest' }}
           composer-options: --no-interaction --no-progress --optimize-autoloader
       - name: Run PHPUnit
         run: castor phpunit
 
+  infection:
+    name: "🧬 Mutation Testing"
+    needs: [tests]
+    if: ${{ endsWith(github.ref_name, '.x') }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/spomky-labs/phpqa:8.4
+    env:
+      XDEBUG_MODE: coverage
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: ramsey/composer-install@4.0.0
+        with:
+          dependency-versions: highest
+          composer-options: --optimize-autoloader
+
+      - name: Run PHPUnit
+        run: castor phpunit
+
+      - name: Execute Infection
+        run: castor infect
+
   exported_files:
     name: "📁 Exported Files Check"
-    needs: [pre_checks]
+    needs: [prepare_dependencies]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
       - name: Check exported files
         run: |
           EXPECTED="LICENSE,README.md,RELEASES.md,SECURITY.md,composer.json"
