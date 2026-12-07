@@ -1,0 +1,21 @@
+{
+    "source": {
+        "directories": [
+            "../src"
+        ]
+    },
+    "timeout": 10,
+    "phpUnit": {
+        "customPath": "/tools/phpunit-11"
+    },
+    "logs": {
+        "text": "infection.log"
+    },
+    "mutators": {
+        "@default": true,
+        "global-ignoreSourceCodeByRegex": [
+            "\\$this->logger.*",
+            "parent::build(\\$container);"
+        ]
+    }
+}

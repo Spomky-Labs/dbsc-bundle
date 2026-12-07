@@ -194,7 +194,23 @@ function deptrac(): void
 #[AsTask(description: 'Run PHP parallel linter')]
 function lint(): void
 {
-    phpqa(['composer', 'exec', '--', 'parallel-lint', 'src', 'tests']);
+    phpqa(['composer', 'exec', '--', 'parallel-lint', 'src', 'tests', 'config']);
+}
+
+#[AsTask(description: 'Run Infection for mutation testing')]
+function infect($minMsi = 0, $minCoveredMsi = 0): void
+{
+    phpqa([
+        'composer', 'exec', '--', 'infection',
+        '--coverage=coverage',
+        sprintf('--min-msi=%d', $minMsi),
+        sprintf('--min-covered-msi=%d', $minCoveredMsi),
+        '--threads=max',
+        '--logger-github',
+        '-s',
+        '--filter=src/',
+        '--configuration=.ci-tools/infection.json.dist',
+    ], ['-e', 'XDEBUG_MODE=coverage']);
 }
 
 #[AsTask(description: 'Run composer.', ignoreValidationErrors: true)]
