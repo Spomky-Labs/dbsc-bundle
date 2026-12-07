@@ -2,6 +2,13 @@
 
 # DBSC Bundle
 
+[![CI](https://github.com/Spomky-Labs/dbsc-bundle/actions/workflows/integrate.yml/badge.svg)](https://github.com/Spomky-Labs/dbsc-bundle/actions/workflows/integrate.yml)
+
+[![Latest Stable Version](https://poser.pugx.org/spomky-labs/dbsc-bundle/v/stable.svg)](https://packagist.org/packages/spomky-labs/dbsc-bundle)
+[![Total Downloads](https://poser.pugx.org/spomky-labs/dbsc-bundle/downloads.svg)](https://packagist.org/packages/spomky-labs/dbsc-bundle)
+[![Latest Unstable Version](https://poser.pugx.org/spomky-labs/dbsc-bundle/v/unstable.svg)](https://packagist.org/packages/spomky-labs/dbsc-bundle)
+[![License](https://poser.pugx.org/spomky-labs/dbsc-bundle/license.svg)](https://packagist.org/packages/spomky-labs/dbsc-bundle)
+
 **Device Bound Session Credentials (DBSC)** for Symfony. It protects authenticated sessions
 from cookie theft by binding them to a hardware-backed private key (TPM) held by the user's
 browser.
@@ -51,10 +58,11 @@ Then add a `DeviceBoundSessionBadge` to your login passport, as you would a `Rem
 
 This is the **additive mode**: a short, device-bound cookie is issued alongside your existing
 session, which stays authoritative. When you are ready, `authenticate: true` lets DBSC take over
-the long-lived credential (the remember-me role). See [Adoption modes](doc/modes.md) for both.
+the long-lived credential (the remember-me role). See
+[Adoption modes](https://docs.spomky-labs.com/dbsc/latest/modes/) for both.
 
 Outside the `dev` and `test` environments the bundle requires persistent, shared stores for its
-bindings and challenges; see [Production storage](doc/storage.md).
+bindings and challenges; see [Production storage](https://docs.spomky-labs.com/dbsc/latest/storage/).
 
 ## Features
 
@@ -70,18 +78,40 @@ bindings and challenges; see [Production storage](doc/storage.md).
 
 ## Documentation
 
-Full documentation lives in [`doc/`](doc/index.md):
+The documentation is at **<https://docs.spomky-labs.com/dbsc/>**, one version per maintained branch.
 
-- [Concepts and security model](doc/concepts.md)
-- [Installation](doc/installation.md)
-- [Configuration reference](doc/configuration.md)
-- [Adoption modes](doc/modes.md)
-- [Migrating from remember-me](doc/remember-me-migration.md)
-- [Protocol and endpoints](doc/protocol.md)
-- [Production storage](doc/storage.md)
-- [Extending the bundle](doc/extending.md)
-- [Upgrading from 0.3 to 0.4](doc/upgrade-0.4.md)
+* [Concepts and security model](https://docs.spomky-labs.com/dbsc/latest/concepts/)
+* [Installation](https://docs.spomky-labs.com/dbsc/latest/installation/)
+* [Configuration reference](https://docs.spomky-labs.com/dbsc/latest/configuration/)
+* [Adoption modes](https://docs.spomky-labs.com/dbsc/latest/modes/)
+* [Migrating from remember-me](https://docs.spomky-labs.com/dbsc/latest/remember-me-migration/)
+* [Protocol and endpoints](https://docs.spomky-labs.com/dbsc/latest/protocol/)
+* [Production storage](https://docs.spomky-labs.com/dbsc/latest/storage/)
+* [Extending the bundle](https://docs.spomky-labs.com/dbsc/latest/extending/)
+* [Upgrading from 0.3 to 0.4](https://docs.spomky-labs.com/dbsc/latest/upgrade-0.4/)
 
-## License
+## Support
 
-MIT. See [LICENSE](LICENSE).
+I bring solutions to your problems and answer your questions.
+
+If you really love that project, and the work I have done or if you want I prioritize your issues, then you can help me out for a couple of :beers: or more!
+
+-   [Become a sponsor](https://github.com/sponsors/Spomky)
+-   [Become a Patreon](https://www.patreon.com/FlorentMorselli)
+
+## Contributing
+
+Requests for new features, bug fixes and all other ideas to make this project useful are welcome.
+
+Please report all issues in [the repository bug tracker](https://github.com/Spomky-Labs/dbsc-bundle/issues).
+
+Also make sure to [follow these best practices](.github/CONTRIBUTING.md).
+
+## Security Issues
+
+If you discover a security vulnerability within the project, please **don't use the bug tracker and don't publish it publicly**.
+Instead, all security issues must be sent to security [at] spomky-labs.com; see the [security policy](SECURITY.md).
+
+## Licence
+
+This project is released under the [MIT licence](LICENSE).
