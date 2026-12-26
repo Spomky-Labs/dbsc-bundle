@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use SpomkyLabs\DbscBundle\Controller\WellKnownController;
+use SpomkyLabs\DbscBundle\Routing\DbscRouteLoader;
 use SpomkyLabs\DbscBundle\SpomkyLabsDbscBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -118,6 +119,20 @@ final class SpomkyLabsDbscBundleTest extends TestCase
         // Then there is no document and no controller to serve one
         static::assertNull($container->getParameter('dbsc.well_known_document'));
         static::assertFalse($container->hasDefinition(WellKnownController::class));
+    }
+
+    #[Test]
+    public function itRoutesTheWellKnownDocumentOnlyWhenThereIsOne(): void
+    {
+        // When the extension is loaded with a document and without one
+        $withDocument = $this->load([
+            'registering_origins' => ['https://reg.example'],
+        ]);
+        $withoutDocument = $this->load([]);
+
+        // Then the route loader adds the well-known route in the first case only
+        static::assertTrue($withDocument->getDefinition(DbscRouteLoader::class)->getArgument(1));
+        static::assertFalse($withoutDocument->getDefinition(DbscRouteLoader::class)->getArgument(1));
     }
 
     /**
