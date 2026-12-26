@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\DbscBundle\Tests;
 
+use SpomkyLabs\DbscBundle\Protocol\SessionProvider;
 use SpomkyLabs\DbscBundle\Security\DeviceBoundSessionBadge;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,9 +28,22 @@ final class LoginTestAuthenticator extends AbstractAuthenticator
         return $request->getPathInfo() === '/test-login';
     }
 
+    /**
+     * A `_provider_session_id` and a `_provider_key` in the request name the session provider of
+     * https://idp.example whose device key the registration should share.
+     */
     public function authenticate(Request $request): Passport
     {
-        return new SelfValidatingPassport(new UserBadge('alice'), [new DeviceBoundSessionBadge()]);
+        $badge = new DeviceBoundSessionBadge();
+        if ($request->request->has('_provider_session_id')) {
+            $badge->setProvider(new SessionProvider(
+                'https://idp.example',
+                $request->request->getString('_provider_session_id'),
+                $request->request->getString('_provider_key'),
+            ));
+        }
+
+        return new SelfValidatingPassport(new UserBadge('alice'), [$badge]);
     }
 
     public function onAuthenticationSuccess(Request $request, TokenInterface $token, string $firewallName): Response

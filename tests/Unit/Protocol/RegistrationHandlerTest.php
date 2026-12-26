@@ -178,7 +178,8 @@ final class RegistrationHandlerTest extends TestCase
 
         // Then the binding records the shared key
         $binding = $this->bindings->findBySessionIdentifier($issued->sessionIdentifier);
-        static::assertSame(JwkThumbprint::sha256($providerKey->toPublic()->all()), $binding?->keyThumbprint());
+        static::assertNotNull($binding);
+        static::assertSame(JwkThumbprint::sha256($providerKey->toPublic()->all()), JwkThumbprint::sha256($binding->publicKeyJwk));
     }
 
     #[Test]
