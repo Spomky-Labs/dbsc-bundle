@@ -11,6 +11,7 @@ use SpomkyLabs\DbscBundle\Tests\AppKernel;
 use Symfony\Bundle\FrameworkBundle\Routing\Router;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\HttpKernel\KernelInterface;
 
 /**
  * @internal
@@ -56,8 +57,12 @@ final class ContainerTest extends KernelTestCase
     #[Test]
     public function itServesTheWellKnownDocumentWhenFederationIsConfigured(): void
     {
-        // Given the test kernel declares itself a session provider for https://rp.example
-        self::bootKernel();
+        // Given a kernel that reuses the device keys of https://idp.example
+        self::bootKernel([
+            'federation' => [
+                'provider_origin' => 'https://idp.example',
+            ],
+        ]);
         /** @var Router $router */
         $router = static::getContainer()->get('router');
 
@@ -67,6 +72,18 @@ final class ContainerTest extends KernelTestCase
             $router->getRouteCollection()
                 ->get('dbsc_well_known')?->getPath()
         );
+    }
+
+    #[Test]
+    public function itServesNoWellKnownDocumentWithoutFederation(): void
+    {
+        // Given a kernel without federation configuration
+        self::bootKernel();
+        /** @var Router $router */
+        $router = static::getContainer()->get('router');
+
+        // Then the well-known route does not exist
+        static::assertNull($router->getRouteCollection()->get('dbsc_well_known'));
     }
 
     #[Test]
@@ -81,5 +98,19 @@ final class ContainerTest extends KernelTestCase
 
         // When
         $kernel->boot();
+    }
+
+    /**
+     * Builds the test kernel with the `dbsc.federation` configuration passed as the `federation`
+     * option of {@see bootKernel()}.
+     *
+     * @param array<string, mixed> $options
+     */
+    protected static function createKernel(array $options = []): KernelInterface
+    {
+        /** @var array<string, mixed> $federation */
+        $federation = $options['federation'] ?? [];
+
+        return AppKernel::withFederation('test', $federation);
     }
 }

@@ -19,8 +19,9 @@ use Symfony\Component\Routing\RouteCollection;
  * into the `dbsc.firewalls` container parameter. Activated through the `dbsc` loader type from
  * the bundle's config/routes.php.
  *
- * When federation is configured it also serves `/.well-known/device-bound-sessions`, the
- * per-origin document browsers check before sharing a device key between sites.
+ * When `dbsc.federation` is configured it also serves `/.well-known/device-bound-sessions`, the
+ * per-origin document browsers check before letting this site reuse its session provider's device
+ * key, or before accepting a session registered for the entire site.
  */
 final class DbscRouteLoader extends Loader
 {

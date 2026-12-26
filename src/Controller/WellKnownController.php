@@ -10,9 +10,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Serves `/.well-known/device-bound-sessions`, the document a browser fetches (without
- * credentials) from both sites before letting a relying party share a session provider's device
- * key: the provider lists the `relying_origins` it allows, the relying party names its
- * `provider_origin`. The document is built once from the `dbsc.federation` configuration.
+ * credentials) before letting this site, as a relying party, share the device key of the session
+ * provider it names in `provider_origin`, or before accepting a session registered for the entire
+ * site by one of its `registering_origins`. The document is built once from the
+ * `dbsc.federation` configuration by {@see \SpomkyLabs\DbscBundle\Protocol\WellKnownDocumentFactory}.
  */
 final readonly class WellKnownController
 {

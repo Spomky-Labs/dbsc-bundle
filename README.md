@@ -72,7 +72,7 @@ bindings and challenges; see [Production storage](https://docs.spomky-labs.com/d
 - Server-side enforcement of the cookie and session lifetimes, single-use challenges, cookie
   tokens stored as digests.
 - Pre-provisioned challenges, to refresh in a single request.
-- Federated sessions: a relying party shares the device key of a session provider.
+- Federated sessions as a relying party: the site reuses the device key of its session provider.
 - Optional unbound sessions (`none` algorithm) for browsers without a hardware key.
 - Web profiler panel showing the configuration, the bindings and each DBSC exchange.
 

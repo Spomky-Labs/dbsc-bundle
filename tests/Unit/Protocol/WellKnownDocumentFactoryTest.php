@@ -18,7 +18,7 @@ final class WellKnownDocumentFactoryTest extends TestCase
     public function itBuildsARelyingPartyDocument(): void
     {
         // When a site names its session provider
-        $document = WellKnownDocumentFactory::create('https://idp.example', [], []);
+        $document = WellKnownDocumentFactory::create('https://idp.example', []);
 
         // Then only provider_origin is served
         static::assertSame([
@@ -27,27 +27,14 @@ final class WellKnownDocumentFactoryTest extends TestCase
     }
 
     #[Test]
-    public function itBuildsAProviderDocument(): void
+    public function itBuildsARegisteringOriginsDocument(): void
     {
-        // When a site lists relying and registering origins
-        $document = WellKnownDocumentFactory::create(null, ['https://rp.example'], ['https://reg.example']);
+        // When a site lists registering origins
+        $document = WellKnownDocumentFactory::create(null, ['https://reg.example']);
 
-        // Then
+        // Then only registering_origins is served
         static::assertSame([
-            'relying_origins' => ['https://rp.example'],
             'registering_origins' => ['https://reg.example'],
-        ], $document);
-    }
-
-    #[Test]
-    public function itOmitsRegisteringOriginsWhenEmpty(): void
-    {
-        // When
-        $document = WellKnownDocumentFactory::create(null, ['https://rp.example'], []);
-
-        // Then
-        static::assertSame([
-            'relying_origins' => ['https://rp.example'],
         ], $document);
     }
 
@@ -55,16 +42,19 @@ final class WellKnownDocumentFactoryTest extends TestCase
     public function itBuildsNothingWhenFederationIsNotConfigured(): void
     {
         // Then
-        static::assertNull(WellKnownDocumentFactory::create(null, [], []));
+        static::assertNull(WellKnownDocumentFactory::create(null, []));
     }
 
     #[Test]
-    public function itRefusesASiteThatIsBothProviderAndRelyingParty(): void
+    public function itRefusesAProviderOriginBesideRegisteringOrigins(): void
     {
-        // Then the spec forbids provider_origin and relying_origins in the same document
+        // Then
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'dbsc.federation: a site that names its session provider (provider_origin) cannot also list registering_origins.'
+        );
 
         // When
-        WellKnownDocumentFactory::create('https://idp.example', ['https://rp.example'], []);
+        WellKnownDocumentFactory::create('https://idp.example', ['https://reg.example']);
     }
 }

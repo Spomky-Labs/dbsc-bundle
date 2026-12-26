@@ -13,8 +13,9 @@ use InvalidArgumentException;
  * `provider_key`); the browser reuses the provider's key only if both sites publish matching
  * `/.well-known/device-bound-sessions` documents.
  *
- * The values come from the provider out of band (e.g. claims of a federated login), typically
- * from the provider's {@see \SpomkyLabs\DbscBundle\Session\SessionBinding::keyThumbprint()}.
+ * The values come from the provider out of band (e.g. claims of a federated login). The key
+ * thumbprint is the RFC 7638 SHA-256 thumbprint of the provider's device key, as
+ * {@see \SpomkyLabs\DbscBundle\Jwt\JwkThumbprint} computes it.
  */
 final readonly class SessionProvider
 {

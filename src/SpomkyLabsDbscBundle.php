@@ -46,6 +46,9 @@ final class SpomkyLabsDbscBundle extends AbstractBundle
      * The only global configuration is federation, because the `/.well-known/device-bound-sessions`
      * document is per origin, not per firewall. Everything else is configured per firewall by
      * {@see DeviceBoundSessionFactory}.
+     *
+     * The bundle takes the relying party side of federated sessions only: there is no
+     * `relying_origins` option, see {@see WellKnownDocumentFactory}.
      */
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -53,7 +56,7 @@ final class SpomkyLabsDbscBundle extends AbstractBundle
             ->children()
             ->arrayNode('federation')
             ->info(
-                'Federated sessions (key sharing). Serves /.well-known/device-bound-sessions. A site is either a relying party (provider_origin) or a session provider (relying_origins), never both.'
+                'Serves /.well-known/device-bound-sessions. A site either names its session provider (provider_origin) or lists registering_origins, never both.'
             )
             ->addDefaultsIfNotSet()
             ->children()
@@ -61,14 +64,8 @@ final class SpomkyLabsDbscBundle extends AbstractBundle
             ->info('Relying party: origin of the session provider whose device keys this site reuses.')
             ->defaultNull()
             ->end()
-            ->arrayNode('relying_origins')
-            ->info('Session provider: origins allowed to register sessions sharing this site\'s device keys.')
-            ->scalarPrototype()
-            ->end()
-            ->defaultValue([])
-            ->end()
             ->arrayNode('registering_origins')
-            ->info('Session provider: origins allowed to register site-scoped sessions on this site (optional).')
+            ->info('Origins allowed to register sessions for this entire site (optional).')
             ->scalarPrototype()
             ->end()
             ->defaultValue([])
@@ -89,11 +86,10 @@ final class SpomkyLabsDbscBundle extends AbstractBundle
     {
         $container->import('../config/services.php');
 
-        /** @var array{provider_origin: string|null, relying_origins: list<string>, registering_origins: list<string>} $federation */
+        /** @var array{provider_origin: string|null, registering_origins: list<string>} $federation */
         $federation = $config['federation'];
         $document = WellKnownDocumentFactory::create(
             $federation['provider_origin'],
-            $federation['relying_origins'],
             $federation['registering_origins'],
         );
         $builder->setParameter('dbsc.well_known_document', $document);
